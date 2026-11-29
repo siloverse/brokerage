@@ -1439,3 +1439,52 @@ The retry stays in the code because a deadlock at read committed is the same mes
 
 H5 is done. Chapter 1 has no building left.
 
+## 2026-11-29 — The messaging library 1.1.0, and drill 5 again
+
+What the drills found in the outbox went into the messaging library, not into the ledger:
+it is the library's table, so its batching, its metrics and its logging are the library's
+job. The library's own journal has the details. Here: two changed lines.
+
+- `siloverse-messaging = "1.1.0"`.
+- The OTel log appender captures the logging context (`captureMdcAttributes`), so the
+  library's `messaging.*` fields reach Loki.
+
+No code in the brokerage changed. The batch relay, two backlog gauges, a span around
+publishing, and three log fields per delivery all arrive through the configuration the app
+already imported.
+
+Drill 5 again, RabbitMQ down for two and a half minutes under load:
+
+| | first time | now |
+|---|---|---|
+| events waiting, seen on a panel | no | `messaging_outbox_unpublished`: 26, 52, 78 … 154 |
+| how long the oldest waited | only by SQL | `…oldest_unpublished_age_seconds`: 15, 30, 45 … 90 |
+| after the broker returned | drained | 193 events at the consumer within 2 s: a full batch polls again at once |
+| deposits during the outage | all 201 | all 201 |
+
+The age growing by one second per second is the signature of "nothing is getting out".
+
+- A stuck message's trace now shows where the time went: the request, then one failed
+  publish span per second (145 of them), then publish and consume 10 ms apart. Honest, and
+  too many for a long outage; to be limited when the relay is reworked.
+- A consumer line carries `messaging_consumer`, `messaging_message_id` and
+  `messaging_trace_id`. With `*` the appender also ships Spring's own `traceId` and
+  `spanId`, which repeat `trace_id` and `span_id`. Kept for now.
+
+Found while looking at the result, both silent and both old:
+
+- **Grafana's "logs for this span" opened an empty query.** Its settings file had
+  `${__trace.traceId}`; Grafana expands `$…` as an environment variable when it loads the
+  file, and an unknown one becomes empty. It needs `$$`. The same had erased `$__tags` from
+  the span-to-metrics queries. Fixed in macgrant.
+- **Tempo could not find any trace older than about 15 minutes, for three months.** Two
+  blocks had an empty `meta.json`, left by hard stops of the VM in August. Tempo gave up on
+  its whole block list, so nothing on disk was searchable and retention never ran. We never
+  saw it because we only ever opened traces that were seconds old. Moved aside; traces of
+  the last 72 hours are back.
+- The tools that watch the application had nobody watching them.
+- The VM's clock was 91 s ahead again.
+
+Next in the library: span kinds and attributes (the consume span has none), then how the
+library owns its tables.
+
