@@ -3,7 +3,8 @@
 The brokerage is a **modular monolith**: one repository, one Gradle build, one process,
 one Gradle subproject per business capability. This page is the rule book. The build
 enforces most of it (`ModularityTest`, `LayersTest` in `app`); the rest is convention.
-When a chapter needs an exception, write it down here first.
+When a chapter needs an exception, write it down here first. The words used on this page
+and in the code are defined in `docs/glossary.md`.
 
 ## 1. Project organization
 
