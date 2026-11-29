@@ -2,11 +2,13 @@ package io.github.siloverse.brokerage.ledger.infrastructure.persistence.config
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import io.github.siloverse.messaging.flyway.MessagingSchemaMigration
 import org.flywaydb.core.Flyway
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.DependsOn
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.support.JdbcTransactionManager
@@ -49,6 +51,12 @@ class LedgerPersistenceConfiguration {
             .dataSource(ds)
             .schemas("ledger")
             .locations("classpath:db/migration/ledger").load()
+    }
+
+    @Bean(initMethod = "migrate")
+    @DependsOn("ledgerFlyway")
+    fun ledgerMessagingSchema(@Qualifier("ledgerDataSource") ds: DataSource): MessagingSchemaMigration {
+        return MessagingSchemaMigration(ds, "ledger")
     }
 
     @Bean

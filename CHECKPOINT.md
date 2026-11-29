@@ -1488,3 +1488,34 @@ Found while looking at the result, both silent and both old:
 Next in the library: span kinds and attributes (the consume span has none), then how the
 library owns its tables.
 
+## 2026-11-29 — The messaging library owns its tables
+
+Messaging library `1.2.0`. The drills had shown the relay scanning the whole outbox table
+every second, 46,000 rows after a week, and nothing ever deleting a row. The first idea was
+an index in the ledger's own migration. Awais stopped that: a user of a library should not
+have to know which query the library runs. So the library got its own numbered scripts and
+a small module that applies them.
+
+- **`V4__messaging_outbox.sql` is deleted** from the ledger's migrations. The ledger's
+  history is `1, 2, 3` again.
+- **One bean**, `ledgerMessagingSchema`, in `LedgerPersistenceConfiguration`:
+  `MessagingSchemaMigration(ledgerDataSource, "ledger")`, run at startup after the ledger's
+  own Flyway. It creates `messaging_outbox`, `messaging_inbox` and the partial index
+  `messaging_outbox_unpublished`, and records them in `ledger.messaging_schema_history`.
+  The ledger's `flyway_schema_history` and the library's history are two lists; their
+  version numbers never meet.
+- **The ledger has an inbox table now**, empty. The library always creates both. It is
+  where a deduplicating consumer on the ledger's database would write.
+- **Cleanup comes with it**: published outbox rows are deleted after 7 days, in batches, on
+  the relay's thread. An unpublished row is never deleted.
+
+A deleted migration cannot be taken out of a database that already applied it: Flyway
+refuses to start when its history names a script that no longer exists. So the `ledger`
+schema on the VM was dropped and recreated empty (as were the two silos' schemas). All the
+drill data is gone: 40,624 transfers, 77,633 holds, 46,185 outbox rows.
+
+Started once against the empty schema: the ledger's three migrations, then the library's
+three; one deposit answered 201 and its event was relayed.
+
+Next in the library: retries and delays (slice C), then the testing module.
+
