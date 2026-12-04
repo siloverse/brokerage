@@ -1559,3 +1559,51 @@ translates between `api` and a use case (Awais: one class, one job).
 Tests: `HoldsMapperTest` (7) and `HoldsAdapterTest` (5).
 
 Next: 2.1b, the `orders` table by hand in psql, then its migration and JPA.
+
+## 2026-12-05 — 2.1b The orders table and its JPA wiring
+
+The `orders` module gets its own table and, for the first time in the brokerage, JPA. The
+ledger stays on JDBC; two modules, two tools, one rule: each module wires its own.
+
+**The table** (`V1__orders_table.sql`, schema `orders`): `uuid` (becomes the hold's
+`reference`), `user_uuid`, `idempotency_key`, `instrument`, `side`, `quantity`,
+`limit_price_minor`, `status`. Proven first by hand on the VM inside a rolled-back
+transaction: the same key twice for one user is refused, the same key for another user is
+accepted, a bad side or zero quantity is refused.
+- **Idempotency key unique per user** (`orders_idempotency_key_once`), Awais's choice: a key
+  belongs to one client. The ledger's transfer key is unique alone; that one comes from us.
+- **Price in whole cents, `bigint`.** A detour: the review moved it to `numeric(19,4)` per the
+  plan's wording, then found chapter 0's `Price(minorUnits: Long)` already used by the
+  `Venue` port and the FIX adapter. The code had decided; the column follows it, with the
+  unit in its name. Hold = price × quantity + fee, no rounding.
+- **Two statuses only**, `RESERVING` and `PENDING_SUBMISSION`. Each later state arrives with
+  the piece that sets it.
+- Mentioned, not added: currency (EUR is a constant in v1), `venue_order_id`,
+  `filled_quantity`, knowledge flags, `time_in_force`, the sweeper's index on
+  `(status, created_at)`, the outbox (no `OrderAccepted` until 2.5).
+
+**JPA with several datasources, wired by hand** (`OrdersPersistenceConfiguration`):
+- Boot's JPA auto-configuration only works with exactly one `DataSource`; we have one per
+  module. So the entity manager factory is built by hand (`LocalContainerEntityManagerFactoryBean`
+  + `HibernateJpaVendorAdapter`), scans only the orders entity package, and `@DependsOn`
+  Flyway so the table exists before Hibernate checks it.
+- `hbm2ddl.auto = validate`: Flyway owns the schema, Hibernate only checks the entity
+  against it. Startup fails if they disagree.
+- The **naming strategy** has to be set by hand too (`CamelCaseToUnderscoresNamingStrategy`);
+  Boot normally does it, and without it `userUuid` is looked for as a column `userUuid`.
+- `@EnableJpaRepositories` names the factory and `ordersTransactionManager` (a
+  `JpaTransactionManager`). The two JPA auto-configurations are excluded in `app` and in the
+  module's tests, next to the JDBC ones.
+- Kotlin: the `jpa` plugin gives entities the no-argument constructor Hibernate needs,
+  `allOpen` makes them non-final for proxies, `kotlin("reflect")` binds the properties.
+
+**Layers:** `domain/order` holds `Order` (built from chapter 0's value types `Instrument`,
+`Side`, `Quantity`, `Price`), `OrderStatus`, `OrderRepository` and `DuplicateOrderException`;
+no `jakarta.persistence` there (`LayersTest`). `infrastructure/persistence` holds
+`OrderEntity`, `SpringDataOrderRepository`, `OrderEntityMapper` and `JpaOrderRepository`, which
+implements the domain interface and turns the unique-key violation (by constraint name) into
+`DuplicateOrderException`, so the saga in 2.1c can answer 200 with the first order.
+
+Tests: `JpaOrderRepositoryIntegrationTest` (7) on Testcontainers PostgreSQL 16. Full build 392.
+
+Next: 2.1c, the saga (`PlaceOrderService`) and `POST /api/orders`.

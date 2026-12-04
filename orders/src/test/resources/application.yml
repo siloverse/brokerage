@@ -1,0 +1,11 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
+brokerage:
+  orders:
+    datasource:
+      url: jdbc:tc:postgresql:16:///brokerage
+      username: test
+      password: test
