@@ -17,6 +17,7 @@ dependencies {
     implementation(local.spring.modulith.starter.core)
     implementation(libs.bundles.spring.web)
     implementation(libs.bundles.siloverse.observability)
+    implementation(local.spring.modulith.core)
 
     implementation(local.bundles.siloverse.messaging)
 
