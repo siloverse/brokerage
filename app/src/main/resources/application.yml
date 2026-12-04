@@ -9,6 +9,8 @@ spring:
       - org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration
       - org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration
       - org.springframework.boot.jdbc.autoconfigure.JdbcClientAutoConfiguration
+  modulith:
+    detection-strategy: io.github.siloverse.brokerage.app.config.modulith.ConventionBasedModuleDetectionStrategy
 management:
   otlp:
     metrics:
