@@ -1519,3 +1519,43 @@ three; one deposit answered 201 and its event was relayed.
 
 Next in the library: retries and delays (slice C), then the testing module.
 
+
+## 2026-12-04 — Chapter 2 opens; 2.1a the ledger's public hold contract
+
+Chapter 2 is order intake. The design for 2.1 was agreed on 2026-12-03 (Claude Doc "Brokerage
+chapter 2 — ledger review and 2.1 design"): a saga run by `orders`, the order row first with
+an intake step `RESERVING`, the order uuid as the hold's `reference`, a refused hold deletes
+the row, a sweeper finishes what a crash left. Five pieces, 2.1a to 2.1e, in the plan.
+
+2.1a gives `orders` a door into the ledger that is not HTTP. Written by Awais, tests by Claude.
+
+- **`ledger.api.holds`**: `Holds.hold(HoldFunds): HoldResult`. `HoldFunds` carries its own
+  enum `HoldAsset`, not the domain's `AssetType`, so the public contract never moves when
+  the inside does. `HoldResult` is sealed: `Placed(holdUuid, replayed)` or
+  `Refused(INSUFFICIENT_BALANCE)`. A refusal is an answer, not an exception.
+- **`HoldsAdapter`** (GoF Adapter) in `application.hold.adapter` adapts `HoldService` to
+  `Holds`; **`HoldsMapper`** translates both ways. Enums are mapped with a `when`, so a renamed
+  value fails at compile time, not at run time.
+- The adapter catches `InsufficientFundsException` **outside** the transaction: the hold has
+  already rolled back when the refusal is built. A bad instruction (unknown currency, amount
+  0) still throws: that is a bug in the caller, not a business refusal.
+- **No retry on this door.** `@RetryLostTransaction` sits on the HTTP controller. A deadlock or
+  lock timeout reaches `orders` as an exception; in the saga the order stays `RESERVING` and
+  the sweeper asks again.
+
+**No more `package-info.java` per api package.** Awais wrote
+`ConventionBasedModuleDetectionStrategy` (`app.config.modulith`, switched on by
+`spring.modulith.detection-strategy`): every package under `<module>.api` is the `api`
+named interface. Before trusting it, Claude proved it both ways in a scratch branch: a
+`portfolio` class importing `ledger.api.holds` passed `ModularityTest`; the same class
+importing `HoldService` failed with "depends on non-exposed type". The ledger's three
+`package-info.java` files are deleted; the rule book describes the strategy instead.
+`archunit-junit5` stays a test dependency; `spring-modulith-core` is the only addition to
+`app`'s runtime.
+
+Rule book change: `mapper` is allowed in `application` under a pattern folder when it
+translates between `api` and a use case (Awais: one class, one job).
+
+Tests: `HoldsMapperTest` (7) and `HoldsAdapterTest` (5).
+
+Next: 2.1b, the `orders` table by hand in psql, then its migration and JPA.

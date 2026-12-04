@@ -27,7 +27,6 @@ and in the code are defined in `docs/glossary.md`.
 ```text
 <module>/
     build.gradle.kts
-    src/main/java/io/github/siloverse/brokerage/<module>/api/package-info.java
     src/main/kotlin/io/github/siloverse/brokerage/<module>/
         api/              public operations, instruction contracts, DTOs, published events
         application/      use cases, orchestration, transaction boundaries, outbound ports
@@ -56,9 +55,12 @@ and in the code are defined in `docs/glossary.md`.
   `repositories` (repository interfaces in `domain`, their implementations in
   `infrastructure.persistence`), `config`, and, where a design pattern is used, the
   pattern's own name: `command`, `strategy`. A role package never sits above a feature:
-  no `application.services`, no `domain.repositories`. Role names such as `mapper`, `repository`, `controller` are allowed only
+  no `application.services`, no `domain.repositories`. Role names such as `mapper`, `repository`, `controller` are allowed
   inside `infrastructure`, and only within a feature slice (`infrastructure.web`,
-  `infrastructure.persistence`). A feature that passes about a dozen files in one role
+  `infrastructure.persistence`). One exception: `mapper` may also sit under a pattern
+  folder in `application` when that class translates between the module's `api` and its
+  use case (`application.hold.adapter.mapper.HoldsMapper`). Mapping lives in its own class,
+  not inside the caller, so each class has one job. A feature that passes about a dozen files in one role
   folder is probably two features: split by sub-feature. A feature package is created when
   its chapter starts, never ahead of it.
 - These are packages, never Gradle subprojects. A new subproject needs a different
@@ -89,26 +91,33 @@ and in the code are defined in `docs/glossary.md`.
 ### How Spring Modulith sees this
 
 Modulith's default is "the module's top-level package is public, every sub-package is
-internal". We keep the public types in `api` instead, so each module carries a
-`package-info.java` that marks `api` as a named interface:
+internal". We keep the public types in `api` instead, and say so once, by convention, not
+per package. `ConventionBasedModuleDetectionStrategy` in `app.config.modulith` keeps
+Modulith's usual module detection (one module per direct sub-package of
+`io.github.siloverse.brokerage`) and adds one named interface, `api`, made of the
+module's `api` package **and every package below it**. It is switched on in
+`application.yml`:
 
-```java
-@org.springframework.modulith.NamedInterface("api")
-package io.github.siloverse.brokerage.orders.api;
+```yaml
+spring:
+  modulith:
+    detection-strategy: io.github.siloverse.brokerage.app.config.modulith.ConventionBasedModuleDetectionStrategy
 ```
 
-Kotlin cannot write `package-info`, so that one file is Java. `ModularityTest` in `app`
-then fails any import of `application`, `domain`, or `infrastructure` from another module.
+`ModularityTest` reads the same setting, so the test and the running app see the same
+modules. A new `api` sub-package (`ledger.api.holds.model.request`) is public the moment it
+exists; no `package-info.java` is needed. Proven 2026-12-04 both ways: another module
+importing `ledger.api.holds` passes, importing `ledger.application.hold.services.HoldService`
+fails with "depends on non-exposed type". A module that still carries an old
+`package-info.java` with `@NamedInterface("api")` keeps working; the two are merged.
+
+`ModularityTest` in `app` then fails any import of `application`, `domain`, or
+`infrastructure` from another module.
 `LayersTest` adds the rules inside a module: `domain` imports no other layer and no
 framework; `application` never imports `infrastructure`; `api` depends only on `api`,
 the JDK, Kotlin, and two packages of the messaging library: `messaging.core.api` (the
 `Event` marker an integration event must carry) and `messaging.core.naming` (the wire
 names). Nothing else of that library, and no Spring.
-
-Modulith does not include sub-packages in a named interface. When `api` is split
-(`ledger.api.messages`, `ledger.api.messages.events`), each sub-package gets its own
-`package-info.java` with the same `@NamedInterface("api")`; Modulith merges them into one
-interface. The annotation's `propagate` switch is about something else and does not do this.
 
 Kotlin `internal` is used where it does not fight the tests. The Venue port and its FIX
 adapter stay public because the `venue` app's test runs the contract against them from
