@@ -37,7 +37,9 @@ code name in brackets. A chapter that introduces a new word adds it here in the 
 | **hold** | A reservation for one order on one account. Moves no money, writes no entries. Has `amount`, `consumed`, `released`. |
 | **hold reference** | The caller's id for a hold; for orders it is the order uuid. The ledger does not know what an order is, so it says *reference*, and orders keeps saying *order uuid*. The ledger finds a hold by its reference, never by the hold's own UUID. |
 | **place a hold** | Raise `reserved` by the amount, if `available` allows it. Otherwise refused (409). |
-| **release** | Give back the rest of a hold that will never be used (order cancelled, expired, rejected). No entries. A released hold is never reopened. |
+| **release** | Give back the rest of a hold that will never be used (order cancelled, expired, rejected), and close its reference. No entries. Always *release and close*: a released reference can never be held again. |
+| **closed reference** | A hold reference the ledger has closed for good (`hold_references.state = CLOSED`). A hold on it is refused with `REFERENCE_CLOSED`. Closing an unknown reference leaves a closed reference without a hold (a *tombstone*), so a hold that arrives late is refused instead of reserving money for an order that was given up. |
+| **cancel before try** | A close that reaches the ledger before the hold it should undo (Xu vol. 2 ch. 11, out-of-order execution; *anti-hanging* in TCC). The closed reference is the defence. |
 | **fill** | One execution at the venue: shares and cash change hands. In the ledger, a `FILL` transfer that consumes part of the hold. |
 | **consume** | Use part of a hold for a fill. |
 | **fee** | What the broker charges per fill; goes to the `FEE_INCOME` account. |
@@ -46,7 +48,7 @@ code name in brackets. A chapter that introduces a new word adds it here in the 
 | **customer receivable** | The account that records what a user owes the broker after a shortfall. Zero or negative, never positive. |
 | **suspense** | The account for items nobody can explain yet. Not for a known customer debt. |
 | **venue settlement** | The house account that stands for the venue's side of every trade. |
-| **lock order** | The one order in which every ledger transaction locks rows: the hold first, then accounts by ascending id. Breaking it can deadlock. |
+| **lock order** | The one order in which every ledger transaction locks rows: the hold reference, then the hold, then accounts by ascending id. Breaking it can deadlock. |
 | **outbox** | The table `messaging_outbox`: an event is inserted in the same transaction as the business change, then a relay sends it to RabbitMQ. |
 | **inbox** | The table a consumer writes each handled message id to, in the same transaction as its own change, so a repeated delivery is skipped. |
 
