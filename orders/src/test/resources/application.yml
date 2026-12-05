@@ -9,3 +9,5 @@ brokerage:
       url: jdbc:tc:postgresql:16:///brokerage
       username: test
       password: test
+    fee-settings:
+      max-fee-minor: 100

@@ -1607,3 +1607,54 @@ implements the domain interface and turns the unique-key violation (by constrain
 Tests: `JpaOrderRepositoryIntegrationTest` (7) on Testcontainers PostgreSQL 16. Full build 392.
 
 Next: 2.1c, the saga (`PlaceOrderService`) and `POST /api/orders`.
+
+## 2026-12-05 — 2.1c The place-order saga and `POST /api/orders`
+
+The saga from the 2.1 design, run by `orders` in four steps, each its own short transaction:
+add the order as `RESERVING` → ask the ledger for a hold through `Holds` (the order uuid is
+the hold's `reference`) → on a refusal delete the row, on a hold move it to
+`PENDING_SUBMISSION` → read it back. The ledger call sits outside every orders transaction,
+so no database connection waits on the ledger. Saga written by Awais; controller, tests and
+review by Claude.
+
+**`PlaceOrderService`** (application, `placeorder`):
+- A known key returns the stored order as a replay (`replayed = true`), with no second hold.
+- Two requests with the same key at once: the loser's `add` hits the unique key, gets
+  `DuplicateOrderException` from 2.1b, and returns the winner's order as a replay.
+- A refusal is logged at `info` (a normal business answer, not a fault) and deletes the row
+  with `deleteInStatus(uuid, RESERVING)`: only a row still in the intake step can go.
+- `changeStatus(uuid, from, to)` is a conditional update (`where uuid = ? and status = ?`) that
+  reports whether it hit a row. If it did not, someone else moved the order first. Today that
+  is impossible; with the 2.1d sweeper it is a normal race. So: `warn`, then return the order
+  as it now stands. A row that has vanished after its hold was placed throws a clear
+  `IllegalStateException` instead of a bare `!!`.
+- **`OrderHoldService`** turns an order into `HoldFunds`: a buy holds cash, `price × quantity +
+  max fee` (`Math.multiplyExact`, so an overflow throws instead of wrapping); a sell holds the
+  shares of the instrument. Named apart from the ledger's `HoldService` so stack traces do not
+  mix them up.
+- The max fee is one setting, `brokerage.orders.fee-settings.max-fee-minor` (`FeeSettings`,
+  100 cents for now). The clock bean is `ordersClock`, UTC.
+
+**`POST /api/orders`** (`OrderController`):
+- `Idempotency-Key` header, like the ledger's deposits: the key comes from the client. The
+  ledger's holds take the key in the body because there the key comes from us.
+- Body: `userUuid`, `instrument`, `side`, `quantity`, `limitPriceMinor` (unit in the name,
+  like the column). `userUuid` in the body until there is a login.
+- 201 new, 200 replay, 409 `{"reason":"INSUFFICIENT_BALANCE"}` on a refusal, 400 on a bad
+  instruction or a missing key. Web DTOs only: `OrderResponse`, `OrderRefusedResponse`.
+
+**Open, decided for later (2.1d):** a replay that arrives while the first request still waits
+on the ledger answers 200 with status `RESERVING`. Whether that is right depends on what the
+sweeper does, so it is decided there. Written into the plan.
+
+**Lesson, tooling:** a background Claude session cannot write to the shared checkout; it is
+forced into its own worktree, which starts from the last commit and so misses uncommitted
+work. Pair-coding on an uncommitted branch needs a normal foreground session.
+
+Tests: `PlaceOrderServiceTest` (6, Mockito: replay, a new order, the lost insert race, a
+refusal, a lost status change, a vanished row) and `OrderControllerIntegrationTest` (6,
+Testcontainers PostgreSQL with `Holds` as a `@MockitoBean`: the exact buy hold of 150,100, a
+sell holds shares, replay with no second hold, 409 leaves no row, 400 for zero quantity and
+for a missing key). Full build 404.
+
+Next: 2.1d, the `RESERVING` sweeper.
