@@ -1674,7 +1674,7 @@ for a missing key, 503 for each busy case with the row left `RESERVING`). Full b
 
 Next: 2.1d, the `RESERVING` sweeper.
 
-## 2026-12-06 — 2.1c proven live; a log line for a placed order
+## 2026-12-05 — 2.1c proven live; a log line for a placed order
 
 First run of the whole saga against the VM (`:app:bootRun`, both modules, the real ledger behind
 `Holds`). Flyway created `orders.orders` on the VM for the first time (v1). One fresh user with
