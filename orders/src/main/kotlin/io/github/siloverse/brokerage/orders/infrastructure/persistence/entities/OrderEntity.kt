@@ -11,7 +11,7 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
-import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.UUID
 
 @Entity
@@ -50,14 +50,14 @@ class OrderEntity(
     var status: OrderStatus = OrderStatus.RESERVING,
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant = Instant.now(),
+    var createdAt: OffsetDateTime = OffsetDateTime.now(),
 
     @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant = Instant.now(),
+    var updatedAt: OffsetDateTime = OffsetDateTime.now(),
 ) {
 
     @PreUpdate
     fun touch() {
-        updatedAt = Instant.now()
+        updatedAt = OffsetDateTime.now()
     }
 }

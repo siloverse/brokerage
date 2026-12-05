@@ -2,17 +2,21 @@ package io.github.siloverse.brokerage.orders.infrastructure.persistence.reposito
 
 import io.github.siloverse.brokerage.orders.domain.order.exception.DuplicateOrderException
 import io.github.siloverse.brokerage.orders.domain.order.model.Order
+import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import io.github.siloverse.brokerage.orders.domain.order.repositories.OrderRepository
 import io.github.siloverse.brokerage.orders.infrastructure.persistence.mapper.OrderEntityMapper
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
+import java.time.Clock
+import java.time.OffsetDateTime
 import java.util.UUID
 
 @Repository
 class JpaOrderRepository(
     private val springData: SpringDataOrderRepository,
     private val mapper: OrderEntityMapper,
+    private val ordersClock: Clock
 ) : OrderRepository {
 
     override fun add(order: Order) {
@@ -32,6 +36,22 @@ class JpaOrderRepository(
 
     override fun findByIdempotencyKey(userUuid: UUID, idempotencyKey: UUID): Order? {
         return springData.findByUserUuidAndIdempotencyKey(userUuid, idempotencyKey)?.let(mapper::toDomain)
+    }
+
+    override fun changeStatus(uuid: UUID, from: OrderStatus, to: OrderStatus): Boolean {
+        return springData.changeStatus(
+            uuid = uuid,
+            from = from,
+            to = to,
+            now = OffsetDateTime.now(ordersClock)
+        ) == 1
+    }
+
+    override fun deleteInStatus(uuid: UUID, status: OrderStatus): Boolean {
+        return springData.deleteInStatus(
+            uuid = uuid,
+            status = status
+        ) == 1
     }
 
     private fun violated(e: DataIntegrityViolationException): String? {
