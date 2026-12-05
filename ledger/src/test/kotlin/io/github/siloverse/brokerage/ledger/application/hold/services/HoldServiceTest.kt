@@ -1,14 +1,17 @@
 package io.github.siloverse.brokerage.ledger.application.hold.services
 
 import io.github.siloverse.brokerage.ledger.BaseUnitTest
-import io.github.siloverse.brokerage.ledger.application.hold.exception.HoldNotFoundException
+import io.github.siloverse.brokerage.ledger.application.hold.model.HoldCloseReceipt
 import io.github.siloverse.brokerage.ledger.application.hold.model.HoldInstruction
 import io.github.siloverse.brokerage.ledger.domain.account.exception.InsufficientFundsException
 import io.github.siloverse.brokerage.ledger.domain.account.model.AccountIdentifier
 import io.github.siloverse.brokerage.ledger.domain.account.model.enums.AccountType
 import io.github.siloverse.brokerage.ledger.domain.account.model.enums.AssetType
 import io.github.siloverse.brokerage.ledger.domain.account.repositories.AccountRepository
+import io.github.siloverse.brokerage.ledger.domain.hold.exception.HoldReferenceClosedException
 import io.github.siloverse.brokerage.ledger.domain.hold.model.ReleasedHold
+import io.github.siloverse.brokerage.ledger.domain.hold.model.enums.HoldReferenceState
+import io.github.siloverse.brokerage.ledger.domain.hold.repositories.HoldReferenceRepository
 import io.github.siloverse.brokerage.ledger.domain.hold.repositories.HoldRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -35,6 +38,9 @@ class HoldServiceTest : BaseUnitTest() {
     @Mock
     lateinit var holdRepository: HoldRepository
 
+    @Mock
+    lateinit var holdReferenceRepository: HoldReferenceRepository
+
     @InjectMocks
     lateinit var service: HoldService
 
@@ -46,7 +52,17 @@ class HoldServiceTest : BaseUnitTest() {
     private val accountUuid = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc")
     private val holdId = 7L
 
+    private fun anOpenReference() {
+        whenever(holdReferenceRepository.lockState(reference)).thenReturn(HoldReferenceState.OPEN)
+    }
+
+    private fun anOpenReferenceToClose() {
+        whenever(holdReferenceRepository.insertClosed(reference)).thenReturn(false)
+        anOpenReference()
+    }
+
     private fun anAccount() {
+        anOpenReference()
         whenever(accountRepository.ensureAccount(AccountType.USER, AssetType.CASH, "EUR", user))
             .thenReturn(AccountIdentifier(accountId, accountUuid))
     }
@@ -129,56 +145,96 @@ class HoldServiceTest : BaseUnitTest() {
     }
 
     @Test
-    fun `a release closes the hold and gives the rest back on its account`() {
-        val holdUuid = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd")
-        whenever(holdRepository.release(reference)).thenReturn(ReleasedHold(holdId, holdUuid, reference, accountId, 30_300))
+    fun `closing an unknown reference writes a closed reference and touches no hold or account`() {
+        whenever(holdReferenceRepository.insertClosed(reference)).thenReturn(true)
 
-        val released = service.releaseHold(reference)
+        val receipt = service.releaseAndClose(reference)
 
-        verify(accountRepository).release(accountId, 30_300)
-        assertFalse(released.replayed)
-        assertEquals(holdUuid, released.holdUuid)
-        assertEquals(reference, released.reference)
+        assertEquals(HoldCloseReceipt.ClosedWithoutHold, receipt)
+        verifyNoInteractions(holdRepository, accountRepository)
     }
 
     @Test
-    fun `a release changes the hold row before the account row`() {
+    fun `closing a closed reference again changes nothing`() {
+        whenever(holdReferenceRepository.insertClosed(reference)).thenReturn(false)
+        whenever(holdReferenceRepository.lockState(reference)).thenReturn(HoldReferenceState.CLOSED)
+
+        val receipt = service.releaseAndClose(reference)
+
+        assertEquals(HoldCloseReceipt.AlreadyClosed, receipt)
+        verify(holdReferenceRepository, never()).close(any())
+        verifyNoInteractions(holdRepository, accountRepository)
+    }
+
+    @Test
+    fun `closing an open reference closes it and gives the rest of the hold back on its account`() {
+        val holdUuid = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd")
+        anOpenReferenceToClose()
+        whenever(holdRepository.release(reference)).thenReturn(ReleasedHold(holdId, holdUuid, reference, accountId, 30_300))
+
+        val receipt = service.releaseAndClose(reference)
+
+        assertEquals(HoldCloseReceipt.Released(holdUuid, 30_300), receipt)
+        verify(holdReferenceRepository).close(reference)
+        verify(accountRepository).release(accountId, 30_300)
+    }
+
+    @Test
+    fun `closing locks the reference before it changes the hold row and the hold row before the account row`() {
+        anOpenReferenceToClose()
         whenever(holdRepository.release(reference)).thenReturn(ReleasedHold(holdId, UUID.randomUUID(), reference, accountId, 30_300))
 
-        service.releaseHold(reference)
+        service.releaseAndClose(reference)
 
-        val order = inOrder(holdRepository, accountRepository)
+        val order = inOrder(holdReferenceRepository, holdRepository, accountRepository)
+        order.verify(holdReferenceRepository).lockState(reference)
         order.verify(holdRepository).release(reference)
         order.verify(accountRepository).release(accountId, 30_300)
     }
 
     @Test
-    fun `releasing a hold that is already closed changes no account`() {
+    fun `closing an open reference whose hold is fully used closes it and releases nothing`() {
         val holdUuid = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd")
+        anOpenReferenceToClose()
         whenever(holdRepository.release(reference)).thenReturn(null)
         whenever(holdRepository.findUuidByReference(reference)).thenReturn(holdUuid)
 
-        val released = service.releaseHold(reference)
+        val receipt = service.releaseAndClose(reference)
 
-        assertTrue(released.replayed)
-        assertEquals(holdUuid, released.holdUuid)
+        assertEquals(HoldCloseReceipt.Released(holdUuid, 0), receipt)
+        verify(holdReferenceRepository).close(reference)
         verifyNoInteractions(accountRepository)
     }
 
     @Test
-    fun `releasing an unknown reference is refused and changes no account`() {
-        whenever(holdRepository.release(reference)).thenReturn(null)
-        whenever(holdRepository.findUuidByReference(reference)).thenReturn(null)
+    fun `a hold on a closed reference is refused before any account or hold row is touched`() {
+        whenever(holdReferenceRepository.lockState(reference)).thenReturn(HoldReferenceState.CLOSED)
 
-        val error = assertThrows<HoldNotFoundException> { service.releaseHold(reference) }
+        val error = assertThrows<HoldReferenceClosedException> { service.hold(instruction) }
 
         assertTrue(error.message!!.contains(reference.toString()))
-        verifyNoInteractions(accountRepository)
+        verify(holdReferenceRepository).ensureOpen(reference)
+        verifyNoInteractions(holdRepository, accountRepository)
+    }
+
+    @Test
+    fun `a hold locks its reference before it touches the account`() {
+        aNewReference()
+        whenever(accountRepository.reserve(accountId, 50_500)).thenReturn(1)
+
+        service.hold(instruction)
+
+        val order = inOrder(holdReferenceRepository, accountRepository, holdRepository)
+        order.verify(holdReferenceRepository).ensureOpen(reference)
+        order.verify(holdReferenceRepository).lockState(reference)
+        order.verify(accountRepository).ensureAccount(AccountType.USER, AssetType.CASH, "EUR", user)
+        order.verify(holdRepository).insert(any(), eq(accountId), eq(reference), eq(50_500L))
     }
 
     @Test
     fun `a hold on shares reserves on the user's position account for that instrument`() {
         val positionAccountId = 30L
+        anOpenReference()
         whenever(accountRepository.ensureAccount(AccountType.USER, AssetType.POSITION, "ACME", user))
             .thenReturn(AccountIdentifier(positionAccountId, UUID.randomUUID()))
         whenever(holdRepository.insert(any(), eq(positionAccountId), eq(reference), eq(6L))).thenReturn(holdId)

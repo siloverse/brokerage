@@ -11,6 +11,9 @@ import io.github.siloverse.brokerage.ledger.application.hold.model.HoldReceipt
 import io.github.siloverse.brokerage.ledger.application.hold.services.HoldService
 import io.github.siloverse.brokerage.ledger.domain.account.exception.InsufficientFundsException
 import io.github.siloverse.brokerage.ledger.domain.account.model.enums.AssetType
+import io.github.siloverse.brokerage.ledger.api.holds.model.response.CloseResult
+import io.github.siloverse.brokerage.ledger.application.hold.model.HoldCloseReceipt
+import io.github.siloverse.brokerage.ledger.domain.hold.exception.HoldReferenceClosedException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
@@ -98,5 +101,28 @@ class HoldsAdapterTest : BaseUnitTest() {
         whenever(holdService.hold(instruction)).thenThrow(IllegalStateException("lock timeout"))
 
         assertThrows<IllegalStateException> { adapter.hold(funds) }
+    }
+
+    @Test
+    fun `a closed reference is an answer, not an exception`() {
+        mapped()
+        whenever(holdService.hold(instruction)).thenThrow(HoldReferenceClosedException(reference, user))
+
+        val result = adapter.hold(funds)
+
+        assertEquals(HoldResult.Refused(HoldRefusalReason.REFERENCE_CLOSED), result)
+        verify(holdsMapper, never()).map(any<HoldReceipt>())
+    }
+
+    @Test
+    fun `release and close is answered with the mapped close result`() {
+        val receipt = HoldCloseReceipt.Released(holdUuid, 30_300)
+        val released = CloseResult.Released(holdUuid, 30_300)
+        whenever(holdService.releaseAndClose(reference)).thenReturn(receipt)
+        whenever(holdsMapper.map(receipt)).thenReturn(released)
+
+        val result = adapter.releaseAndClose(reference)
+
+        assertSame(released, result)
     }
 }
