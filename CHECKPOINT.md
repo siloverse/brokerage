@@ -1642,6 +1642,11 @@ review by Claude.
   like the column). `userUuid` in the body until there is a login.
 - 201 new, 200 replay, 409 `{"reason":"INSUFFICIENT_BALANCE"}` on a refusal, 400 on a bad
   instruction or a missing key. Web DTOs only: `OrderResponse`, `OrderRefusedResponse`.
+- 503 with `Retry-After: 1` when a database is busy (`OrdersBusyAdvice`, the same three cases
+  as the ledger's `LedgerBusyAdvice`: a lost transaction, a lock timeout `55P03`, no free
+  connection). The ledger's advice is scoped to its own web package, so without this a
+  deadlock reaching `orders` through `Holds` was a 500. The order stays `RESERVING`; the client
+  retries with the same key, or the 2.1d sweeper finishes it.
 
 **Open, decided for later (2.1d):** a replay that arrives while the first request still waits
 on the ledger answers 200 with status `RESERVING`. Whether that is right depends on what the
@@ -1652,9 +1657,9 @@ forced into its own worktree, which starts from the last commit and so misses un
 work. Pair-coding on an uncommitted branch needs a normal foreground session.
 
 Tests: `PlaceOrderServiceTest` (6, Mockito: replay, a new order, the lost insert race, a
-refusal, a lost status change, a vanished row) and `OrderControllerIntegrationTest` (6,
+refusal, a lost status change, a vanished row) and `OrderControllerIntegrationTest` (9,
 Testcontainers PostgreSQL with `Holds` as a `@MockitoBean`: the exact buy hold of 150,100, a
 sell holds shares, replay with no second hold, 409 leaves no row, 400 for zero quantity and
-for a missing key). Full build 404.
+for a missing key, 503 for each busy case with the row left `RESERVING`). Full build 407.
 
 Next: 2.1d, the `RESERVING` sweeper.
