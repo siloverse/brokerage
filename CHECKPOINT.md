@@ -1674,6 +1674,33 @@ for a missing key, 503 for each busy case with the row left `RESERVING`). Full b
 
 Next: 2.1d, the `RESERVING` sweeper.
 
+## 2026-12-06 — 2.1c proven live; a log line for a placed order
+
+First run of the whole saga against the VM (`:app:bootRun`, both modules, the real ledger behind
+`Holds`). Flyway created `orders.orders` on the VM for the first time (v1). One fresh user with
+a deposit of 100,000 cents:
+
+| Step | HTTP | Database |
+|---|---|---|
+| Buy 5 ACME at 15,000 | 201, `PENDING_SUBMISSION` | one hold of 75,100 (5 × 15,000 + fee 100), `reference` = the order uuid; reserved 75,100, available 24,900 |
+| The same key again | 200, the same order uuid | still one hold, one order row |
+| Buy 100 ACME at 15,000 | 409 `INSUFFICIENT_BALANCE` | no order row for that key, no new hold |
+
+Every line reached Loki with its trace id; the refusal line shares the trace of its request.
+
+**Found:** a placed order logged nothing that named its uuid, only `order requested: key=…
+user=…`. A search in Loki for the order uuid found nothing, so the uuid that ties an order to
+its hold and later to the venue led nowhere. Fixed: `confirm` logs at `info`
+`Order {} of user {} placed ({status}): {side} {qty} x {symbol} at {price} minor units; hold
+{holdUuid}`. Proven after a restart: one Loki search for the order uuid shows the order, its
+status and its hold.
+
+Lesson: the tests mocked `Holds`, so they could not prove the wiring (two datasources, two
+Flyways, the adapter into the real ledger) and could not show a missing log line. A short live
+run with `curl` and one look at Loki found what the tests could not.
+
+Next: 2.1d, the `RESERVING` sweeper (design first).
+
 ## 2026-12-05 — 2.1d-1 Closed hold references (the ledger tombstone)
 
 2.1d was split after an outside audit (prompt in `tasks/brokerage-2.1d-audit-prompt.md`). The
