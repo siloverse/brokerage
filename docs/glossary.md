@@ -35,7 +35,7 @@ code name in brackets. A chapter that introduces a new word adds it here in the 
 | **idempotency key** | A UUID the caller sends so a repeated request books once. Unique per transfer. The second call gets the first receipt (HTTP 200 instead of 201). |
 | **replay** | A repeated request with a key the ledger already booked. Not an error. |
 | **hold** | A reservation for one order on one account. Moves no money, writes no entries. Has `amount`, `consumed`, `released`. |
-| **reference** | The order's UUID, as the ledger knows it. The ledger finds a hold by its reference, never by the hold's own UUID. |
+| **hold reference** | The caller's id for a hold; for orders it is the order uuid. The ledger does not know what an order is, so it says *reference*, and orders keeps saying *order uuid*. The ledger finds a hold by its reference, never by the hold's own UUID. |
 | **place a hold** | Raise `reserved` by the amount, if `available` allows it. Otherwise refused (409). |
 | **release** | Give back the rest of a hold that will never be used (order cancelled, expired, rejected). No entries. A released hold is never reopened. |
 | **fill** | One execution at the venue: shares and cash change hands. In the ledger, a `FILL` transfer that consumes part of the hold. |
