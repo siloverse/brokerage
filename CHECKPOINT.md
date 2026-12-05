@@ -1773,3 +1773,60 @@ trip per refusal); a `closed_reason`; purging old `CLOSED` rows; a metric for to
 without a hold (each one is a cancel before try that really happened).
 
 Next: 2.1d-2, the order states (`RELEASING`, `ABANDONED`) and one `advance` loop in `orders`.
+
+## 2026-12-05 — 2.1d-2 Order states, one saga loop, replay by status
+
+The orders side of the "cancel before try" fix. 2.1c deleted a refused order and trusted that a
+refusal meant "no hold". It does not: a refusal says there was no hold *at that moment*, and a
+stalled request or the sweeper can still place one later. Now nothing is deleted, and a refused
+order closes its hold reference before it is given up.
+
+- **Two new states and a reason** (V2): `RELEASING` and `ABANDONED`, plus `abandon_reason`
+  (`INSUFFICIENT_BALANCE`, `REFERENCE_CLOSED`). A check ties them together: the reason is set
+  exactly when the status is `RELEASING` or `ABANDONED`.
+- **A pure transition table:** `Order.after(outcome)`. `RESERVING` + `HoldPlaced` →
+  `PENDING_SUBMISSION`; `RESERVING` + `HoldRefused(reason)` → `RELEASING`; `RELEASING` +
+  `HoldClosed` → `ABANDONED`. Any other pair throws. No I/O, so every pair is tested without
+  mocks.
+- **One loop:** `PlaceOrderSaga.advance(order)` (Richardson, *Microservices Patterns* ch 4,
+  an orchestration saga). Each step calls the ledger, turns the answer into an outcome, and
+  moves the row with a conditional update. If someone else moved it first, it reads the row
+  again and goes on from the real status. So `confirm` no longer answers "placed" after losing
+  its update (the Q8 bug): a lost move to `RELEASING` now releases the order's own hold. A
+  `check` stops the loop if a lost update finds the old status, instead of calling the ledger
+  forever. The sweeper (2.1d-3) will call the same loop.
+- **`OrderHoldService` is the anti-corruption layer** (Evans ch 14): it alone speaks the
+  ledger's types (`HoldResult`, `CloseResult`) and hands the saga orders' own `HoldOutcome`.
+  A `Released` while closing means a late hold was caught; it logs a `warn`.
+- **Answers by status, for a new order and a replay alike:** `PENDING_SUBMISSION` 201 / 200,
+  `ABANDONED` 409 with `orderUuid` and the reason, `RESERVING`/`RELEASING` 202 (the sweeper
+  finishes it). The same key with a different order is 422 (IETF Idempotency-Key draft),
+  checked before the status. **A key keeps its answer forever:** after a 409 the client needs a
+  new key.
+- **Name:** `HoldOutcome`, not `OrderEvent`. Here an *event* is a fact a module publishes;
+  this is only what the ledger answered in one step.
+
+Written by Awais (V2, domain, repository, saga, service, HTTP), with Claude (design, review
+fixes, tests). Review found a missing import and a leftover delete query.
+
+**Proven live** (predictions written first, all held). Flyway applied orders v2 in 24 ms. One
+fresh user, deposit 100,000:
+
+| Step | HTTP | Database |
+|---|---|---|
+| Buy 100 ACME at 15,000 | 409 `INSUFFICIENT_BALANCE` + `orderUuid` | order `ABANDONED`, reason kept; reference `CLOSED` with a time; no hold |
+| The same key again | 409, the same `orderUuid` | nothing new in either schema |
+| The same key, quantity 101 | 422 | nothing changed |
+| Buy 5 ACME at 15,000 | 201 `PENDING_SUBMISSION` | hold 75,100, reference `OPEN`; available 24,900 |
+
+The log shows each step: refused → `RESERVING -> RELEASING` → "no hold existed" →
+`RELEASING -> ABANDONED`.
+
+Tests: `OrderTest` 4, `PlaceOrderSagaTest` 10, `OrderHoldServiceTest` 4, `PlaceOrderServiceTest`
+10 (rewritten), 4 new repository tests (the `null` reason binds; V2 checks), 3 new and 1
+rewritten controller tests. Full build 448.
+
+Mentioned, not added: user cancel and timeout as abandon reasons; `abandoned_at`; a GET for an
+order's status.
+
+Next: 2.1d-3, the sweeper.
