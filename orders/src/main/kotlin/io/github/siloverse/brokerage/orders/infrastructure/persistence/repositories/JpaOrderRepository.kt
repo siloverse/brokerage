@@ -2,6 +2,7 @@ package io.github.siloverse.brokerage.orders.infrastructure.persistence.reposito
 
 import io.github.siloverse.brokerage.orders.domain.order.exception.DuplicateOrderException
 import io.github.siloverse.brokerage.orders.domain.order.model.Order
+import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import io.github.siloverse.brokerage.orders.domain.order.repositories.OrderRepository
 import io.github.siloverse.brokerage.orders.infrastructure.persistence.mapper.OrderEntityMapper
@@ -38,19 +39,18 @@ class JpaOrderRepository(
         return springData.findByUserUuidAndIdempotencyKey(userUuid, idempotencyKey)?.let(mapper::toDomain)
     }
 
-    override fun changeStatus(uuid: UUID, from: OrderStatus, to: OrderStatus): Boolean {
+    override fun changeStatus(
+        uuid: UUID,
+        from: OrderStatus,
+        to: OrderStatus,
+        abandonReason: AbandonReason?
+    ): Boolean {
         return springData.changeStatus(
             uuid = uuid,
             from = from,
             to = to,
-            now = OffsetDateTime.now(ordersClock)
-        ) == 1
-    }
-
-    override fun deleteInStatus(uuid: UUID, status: OrderStatus): Boolean {
-        return springData.deleteInStatus(
-            uuid = uuid,
-            status = status
+            now = OffsetDateTime.now(ordersClock),
+            abandonReason = abandonReason
         ) == 1
     }
 

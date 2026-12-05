@@ -20,6 +20,7 @@ class OrderEntityMapper {
             quantity = order.quantity.shares,
             limitPriceMinor = order.limitPrice.minorUnits,
             status = order.status,
+            abandonReason = order.abandonReason,
         )
     }
 
@@ -33,6 +34,7 @@ class OrderEntityMapper {
             quantity = Quantity(entity.quantity),
             limitPrice = Price(entity.limitPriceMinor),
             status = entity.status,
+            abandonReason = entity.abandonReason,
         )
     }
 }

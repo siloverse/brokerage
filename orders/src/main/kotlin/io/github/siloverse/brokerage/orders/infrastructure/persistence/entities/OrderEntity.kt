@@ -1,6 +1,7 @@
 package io.github.siloverse.brokerage.orders.infrastructure.persistence.entities
 
 import io.github.siloverse.brokerage.orders.domain.Side
+import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -48,6 +49,10 @@ class OrderEntity(
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
     var status: OrderStatus = OrderStatus.RESERVING,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "abandon_reason")
+    var abandonReason: AbandonReason? = null,
 
     @Column(name = "created_at", nullable = false, updatable = false)
     var createdAt: OffsetDateTime = OffsetDateTime.now(),
