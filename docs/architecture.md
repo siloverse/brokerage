@@ -199,8 +199,9 @@ Spring events:
 Every ledger transaction takes its row locks in one order. A transaction that breaks it can
 deadlock with any other.
 
-1. The hold row, if the transaction has one.
-2. The account rows, in ascending `accounts.id`.
+1. The hold reference row (`hold_references`), if the transaction places or closes a hold.
+2. The hold row, if the transaction has one.
+3. The account rows, in ascending `accounts.id`.
 
 - Balance changes go through commands and `TransferInvoker`, which executes them in that
   order. A service never updates an account row directly, except the hold service for its
@@ -214,6 +215,10 @@ deadlock with any other.
   fills that had each inserted a transfer for the same hold deadlocked on it.
 - Inserts lock too: a foreign key locks the row it points at, and a unique index makes a
   second insert of the same key wait for the first.
+- Placing a hold and closing a hold both start the same way: insert the reference row
+  (`on conflict do nothing`), then lock it with `for no key update`. That one row is what
+  serializes a hold against a close of the same reference; checking two tables without a
+  common lock would let a late hold slip past a close. Fills never touch it.
 - One exception, to be removed: a user's receivable account is found and changed after the
   other accounts are locked. It is safe today only because every transaction that touches
   it locks that user's cash or position account first.

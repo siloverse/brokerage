@@ -1673,3 +1673,76 @@ sell holds shares, replay with no second hold, 409 leaves no row, 400 for zero q
 for a missing key, 503 for each busy case with the row left `RESERVING`). Full build 408.
 
 Next: 2.1d, the `RESERVING` sweeper.
+
+## 2026-12-05 — 2.1d-1 Closed hold references (the ledger tombstone)
+
+2.1d was split after an outside audit (prompt in `tasks/brokerage-2.1d-audit-prompt.md`). The
+audit found the hole that no amount of order-side code can close: **cancel before try** (Xu
+vol. 2 ch. 11, out-of-order execution; *anti-hanging* in TCC). A request stalls after adding
+its order, the order is given up and released, and then the stalled request's hold reaches the
+ledger and is placed. The ledger had no memory of the release, so the money stayed reserved
+for an order that no longer existed. A second trap on the way: asking again for a hold on a
+released reference answered `Placed, replayed` with nothing reserved.
+
+**The rule now:** once a reference is closed, no money is ever reserved under it again, in
+whatever order the calls arrive.
+
+- **`hold_references`** (V4): one row per reference, `OPEN` or `CLOSED` with `closed_at`. The
+  backfill closes every hold that was already released; every hold row now points at its
+  reference (foreign key). A separate tombstone table that is only *checked* would not work:
+  under read committed a hold and a close can each check the other table, see nothing, and
+  both commit. Both must lock the **same row**.
+- **Both operations start the same way:** insert the reference (`on conflict do nothing`), then
+  lock it with `for no key update` (plain `for update` would fight the new foreign key, the
+  chapter 1 lesson). A second insert of the same new reference waits on the primary key.
+- **`hold()`**: a `CLOSED` reference is refused before any account or hold row is touched
+  (`HoldReferenceClosedException` → `Refused(REFERENCE_CLOSED)`, HTTP 409). Otherwise as
+  before; a refusal for money rolls back and forgets its reference row.
+- **`releaseHold` became `releaseAndClose`**, the only way to release: unknown → closed without
+  a hold (a tombstone); closed → left alone; open → closed, and the rest of the hold released.
+  `Holds.releaseAndClose` returns `CloseResult` (`Released`, `ClosedWithoutHold`,
+  `AlreadyClosed`). The HTTP release answers 200 with an `outcome`; an unknown reference is no
+  longer a 404. Fills are unchanged: a confirmed fill is never refused.
+- **Lock order** gains a first step: hold reference → hold → accounts (rule book §6).
+- **Name:** `hold_references`, not "orders". The ledger does not know what an order is; the
+  glossary says a hold reference is the caller's id, and for orders it is the order uuid.
+
+Written by Awais (V4, domain, `HoldService`), with Claude (the JDBC repository, the public API,
+adapter, mapper, controller, tests). Review found one real bug before any test ran: the
+everyday release path released the money but never closed the reference, so the trap stayed
+open. A test for "hold → release → hold again" would have caught it; it is now in.
+
+**Proven live** (predictions written first, all held): V4 migrated the VM in 23 ms and gave
+both existing holds an `OPEN` row; hold → release → hold again is a 409; release of an unknown
+reference → `CLOSED_WITHOUT_HOLD`, then a hold on it is a 409 with nothing reserved; an order
+through `orders` still places. The backfill's `CLOSED` branch did not run on the VM (no
+released holds there), so a migration test does it: v3 database, a released and an open hold,
+migrate to v4. It fails when the backfill marks everything `OPEN`.
+
+**Measured** (same script as 2026-11-28, 100 users, 40 holds/s, 60 s, after a warm-up):
+
+| | p50 | p99 | max | connection held |
+|---|---|---|---|---|
+| 2026-11-28 runs 1 / 2 | 8.5 / 8.3 ms | 22.9 / 23.1 ms | 41 / 53 ms | 7.7 ms |
+| 2026-12-05 runs 1 / 2 | 9.4 / 9.2 ms | 21.7 / 22.6 ms | 30 / 50 ms | 7.2 / 7.3 ms |
+
+About 1 ms more at p50 (one more insert and one locked read), p99 unchanged, no pool waits.
+
+**The measurement found the race itself.** 3 holds in the series were refused with 409, and the
+database had exactly 3 new tombstones without a hold: the load generator sometimes sends a
+cancel while its order's hold is still in flight, and the cancel won. The 2026-11-28 series
+shows the old behaviour in the same spot, `release 404: 3`: those releases failed and their
+holds were placed afterwards, so **that series leaked three holds** and nobody noticed. The
+lesson: an error count that "looks like noise" can be the bug. A 404 on a release was the
+ledger saying "I have nothing yet", and the caller took it as "nothing to do".
+
+Tests: 11 new, 6 changed — `HoldServiceTest` (each close outcome, lock order, closed reference
+refused), `HoldReleaseIntegrationTest` (the trap, cancel before try, 50 rounds of hold against
+close on one new reference — both orders happened, 16 and 34 — never anything left reserved),
+`HoldReferencesMigrationIntegrationTest`, adapter and mapper. Full build 420.
+
+Mentioned, not added: closing a reference inside a refused hold's transaction (saves a round
+trip per refusal); a `closed_reason`; purging old `CLOSED` rows; a metric for tombstones
+without a hold (each one is a cancel before try that really happened).
+
+Next: 2.1d-2, the order states (`RELEASING`, `ABANDONED`) and one `advance` loop in `orders`.
