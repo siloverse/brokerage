@@ -7,6 +7,8 @@ import io.github.siloverse.brokerage.ledger.api.holds.model.response.HoldResult
 import io.github.siloverse.brokerage.ledger.application.hold.model.HoldInstruction
 import io.github.siloverse.brokerage.ledger.application.hold.model.HoldReceipt
 import io.github.siloverse.brokerage.ledger.domain.account.model.enums.AssetType
+import io.github.siloverse.brokerage.ledger.api.holds.model.response.CloseResult
+import io.github.siloverse.brokerage.ledger.application.hold.model.HoldCloseReceipt
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -68,5 +70,22 @@ class HoldsMapperTest : BaseUnitTest() {
         val result = mapper.map(HoldReceipt(holdUuid, replayed = true))
 
         assertEquals(HoldResult.Placed(holdUuid, replayed = true), result)
+    }
+
+    @Test
+    fun `a released close receipt becomes a released result with the hold and the amount`() {
+        val result = mapper.map(HoldCloseReceipt.Released(holdUuid, 30_300))
+
+        assertEquals(CloseResult.Released(holdUuid, 30_300), result)
+    }
+
+    @Test
+    fun `a close without a hold stays a close without a hold`() {
+        assertEquals(CloseResult.ClosedWithoutHold, mapper.map(HoldCloseReceipt.ClosedWithoutHold))
+    }
+
+    @Test
+    fun `an already closed reference stays already closed`() {
+        assertEquals(CloseResult.AlreadyClosed, mapper.map(HoldCloseReceipt.AlreadyClosed))
     }
 }

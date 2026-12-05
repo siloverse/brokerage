@@ -56,6 +56,21 @@ class HoldReleaseIntegrationTest : BaseIntegrationTest() {
         assertEquals(201, result.response.status)
     }
 
+    private fun holdAgain(reference: UUID, user: UUID, amount: Long): MvcResult =
+        mvc.perform(
+            post("/api/ledger/holds")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"reference":"$reference","userUuid":"$user","assetType":"CASH","assetCode":"EUR","amount":$amount}""")
+        ).andReturn()
+
+    private fun outcome(result: MvcResult): String =
+        Regex("\"outcome\":\"([^\"]+)\"").find(result.response.contentAsString)!!.groupValues[1]
+
+    private fun referenceState(reference: UUID): String =
+        jdbc.sql("select state from hold_references where reference = :reference").param("reference", reference)
+            .query(String::class.java)
+            .single()
+
     private fun holdUuid(result: MvcResult): String =
         Regex("\"holdUuid\":\"([^\"]+)\"").find(result.response.contentAsString)!!.groupValues[1]
 
@@ -150,7 +165,7 @@ class HoldReleaseIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `a second release answers 200 with the same hold and frees nothing more`() {
+    fun `a second release answers 200 already closed and frees nothing more`() {
         val user = aUserWith(100_000)
         val released = aHold(user, 30_000)
         aHold(user, 20_000)
@@ -160,7 +175,8 @@ class HoldReleaseIntegrationTest : BaseIntegrationTest() {
 
         assertEquals(200, first.response.status)
         assertEquals(200, second.response.status)
-        assertEquals(holdUuid(first), holdUuid(second))
+        assertEquals("RELEASED", outcome(first))
+        assertEquals("ALREADY_CLOSED", outcome(second))
         assertEquals(Balance(booked = 100_000, reserved = 20_000, available = 80_000), balance(user))
     }
 
@@ -178,11 +194,63 @@ class HoldReleaseIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `an unknown reference is a 404`() {
-        val result = release(UUID.randomUUID())
+    fun `an unknown reference is closed without a hold`() {
+        val reference = UUID.randomUUID()
 
-        assertEquals(404, result.response.status)
-        assertTrue(result.response.contentAsString.contains("error"))
+        val result = release(reference)
+
+        assertEquals(200, result.response.status)
+        assertEquals("CLOSED_WITHOUT_HOLD", outcome(result))
+        assertEquals("CLOSED", referenceState(reference))
+        assertEquals(0, count("select count(*) from holds where reference = :reference", "reference" to reference))
+    }
+
+    @Test
+    fun `a released reference cannot be held again`() {
+        val user = aUserWith(100_000)
+        val reference = aHold(user, 30_000)
+        release(reference)
+
+        val result = holdAgain(reference, user, 30_000)
+
+        assertEquals(409, result.response.status)
+        assertEquals(Balance(booked = 100_000, reserved = 0, available = 100_000), balance(user))
+    }
+
+    @Test
+    fun `a hold that arrives after its reference was closed is refused and reserves nothing`() {
+        val user = aUserWith(100_000)
+        val reference = UUID.randomUUID()
+        release(reference)
+
+        val result = holdAgain(reference, user, 30_000)
+
+        assertEquals(409, result.response.status)
+        assertEquals(Balance(booked = 100_000, reserved = 0, available = 100_000), balance(user))
+        assertEquals(0, count("select count(*) from holds where reference = :reference", "reference" to reference))
+    }
+
+    @Test
+    fun `a hold and a close of the same new reference at the same moment never leave money reserved`() {
+        val user = aUserWith(10_000_000)
+        val pool = Executors.newFixedThreadPool(2)
+        val references = (1..50).map { UUID.randomUUID() }
+        try {
+            references.forEach { reference ->
+                val start = CountDownLatch(1)
+                val hold = pool.submit<Int> { start.await(); holdAgain(reference, user, 1_000).response.status }
+                val close = pool.submit<Int> { start.await(); release(reference).response.status }
+                start.countDown()
+                assertTrue(hold.get(10, TimeUnit.SECONDS) in setOf(201, 409))
+                assertEquals(200, close.get(10, TimeUnit.SECONDS))
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+
+        references.forEach { assertEquals("CLOSED", referenceState(it)) }
+        assertEquals(0, openHolds(user))
+        assertEquals(Balance(booked = 10_000_000, reserved = 0, available = 10_000_000), balance(user))
     }
 
     @Test
