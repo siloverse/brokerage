@@ -1,9 +1,12 @@
 package io.github.siloverse.brokerage.ledger.infrastructure.web.controllers
 
 import io.github.siloverse.brokerage.ledger.application.hold.exception.HoldNotFoundException
+import io.github.siloverse.brokerage.ledger.application.hold.model.HoldCloseReceipt
 import io.github.siloverse.brokerage.ledger.application.hold.model.HoldInstruction
 import io.github.siloverse.brokerage.ledger.application.hold.services.HoldService
 import io.github.siloverse.brokerage.ledger.domain.account.exception.InsufficientFundsException
+import io.github.siloverse.brokerage.ledger.domain.hold.exception.HoldReferenceClosedException
+import io.github.siloverse.brokerage.ledger.infrastructure.web.model.HoldCloseResponse
 import io.github.siloverse.brokerage.ledger.infrastructure.web.model.HoldRequest
 import io.github.siloverse.brokerage.ledger.infrastructure.web.model.HoldResponse
 import io.github.siloverse.brokerage.ledger.infrastructure.web.retry.RetryLostTransaction
@@ -42,10 +45,10 @@ class HoldController(private val holdService: HoldService) {
     }
 
     @PostMapping("/{reference}/release")
-    fun release(@PathVariable reference: UUID): ResponseEntity<HoldResponse> {
+    fun release(@PathVariable reference: UUID): ResponseEntity<HoldCloseResponse> {
         logger.info("hold release requested: reference={}", reference)
-        val released = holdService.releaseHold(reference)
-        return ResponseEntity.ok(HoldResponse(released.holdUuid))
+        val receipt = holdService.releaseAndClose(reference)
+        return ResponseEntity.ok(receipt.toResponse())
     }
 
     @ExceptionHandler(HoldNotFoundException::class)
@@ -56,7 +59,17 @@ class HoldController(private val holdService: HoldService) {
     fun invalid(e: IllegalArgumentException): ResponseEntity<Map<String, String?>> =
         ResponseEntity.badRequest().body(mapOf("error" to e.message))
 
+    @ExceptionHandler(HoldReferenceClosedException::class)
+    fun referenceClosed(e: HoldReferenceClosedException): ResponseEntity<Map<String, String?>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(mapOf("error" to e.message))
+
     @ExceptionHandler(InsufficientFundsException::class)
     fun insufficientFunds(e: InsufficientFundsException): ResponseEntity<Map<String, String?>> =
         ResponseEntity.status(HttpStatus.CONFLICT).body(mapOf("error" to e.message))
+
+    private fun HoldCloseReceipt.toResponse(): HoldCloseResponse = when (this) {
+        is HoldCloseReceipt.Released -> HoldCloseResponse("RELEASED", holdUuid, releasedAmount)
+        HoldCloseReceipt.ClosedWithoutHold -> HoldCloseResponse("CLOSED_WITHOUT_HOLD", null, 0)
+        HoldCloseReceipt.AlreadyClosed -> HoldCloseResponse("ALREADY_CLOSED", null, 0)
+    }
 }
