@@ -1620,7 +1620,9 @@ review by Claude.
 **`PlaceOrderService`** (application, `placeorder`):
 - A known key returns the stored order as a replay (`replayed = true`), with no second hold.
 - Two requests with the same key at once: the loser's `add` hits the unique key, gets
-  `DuplicateOrderException` from 2.1b, and returns the winner's order as a replay.
+  `DuplicateOrderException` from 2.1b, and returns the winner's order as a replay. If the
+  winner's hold was refused and its row already deleted, there is nothing to replay: a clear
+  `IllegalStateException` (500), not a bare `!!`. Rare; the client retries.
 - A refusal is logged at `info` (a normal business answer, not a fault) and deletes the row
   with `deleteInStatus(uuid, RESERVING)`: only a row still in the intake step can go.
 - `changeStatus(uuid, from, to)` is a conditional update (`where uuid = ? and status = ?`) that
@@ -1634,6 +1636,14 @@ review by Claude.
   mix them up.
 - The max fee is one setting, `brokerage.orders.fee-settings.max-fee-minor` (`FeeSettings`,
   100 cents for now). The clock bean is `ordersClock`, UTC.
+
+**Clean Code pass** (Martin, ch. 3 "Do one thing", "One level of abstraction", the stepdown
+rule; ch. 17 G5 "Duplication"): `placeOrder` now reads as the saga's steps in about 12 lines
+(`replay` → `added` → hold → `refuse` or `confirm`), each step a small private function. The
+replay is written once; the shadowed `existingOrder` is gone; the hold result is a `when` over
+the sealed `HoldResult`, so a new ledger answer fails to compile instead of falling through
+to "placed". `holdService` → `orderHoldService`. The 6 unit tests passed unchanged before
+the new one was added.
 
 **`POST /api/orders`** (`OrderController`):
 - `Idempotency-Key` header, like the ledger's deposits: the key comes from the client. The
@@ -1656,10 +1666,10 @@ sweeper does, so it is decided there. Written into the plan.
 forced into its own worktree, which starts from the last commit and so misses uncommitted
 work. Pair-coding on an uncommitted branch needs a normal foreground session.
 
-Tests: `PlaceOrderServiceTest` (6, Mockito: replay, a new order, the lost insert race, a
-refusal, a lost status change, a vanished row) and `OrderControllerIntegrationTest` (9,
+Tests: `PlaceOrderServiceTest` (7, Mockito: replay, a new order, the lost insert race, the lost
+race to a refused order, a refusal, a lost status change, a vanished row) and `OrderControllerIntegrationTest` (9,
 Testcontainers PostgreSQL with `Holds` as a `@MockitoBean`: the exact buy hold of 150,100, a
 sell holds shares, replay with no second hold, 409 leaves no row, 400 for zero quantity and
-for a missing key, 503 for each busy case with the row left `RESERVING`). Full build 407.
+for a missing key, 503 for each busy case with the row left `RESERVING`). Full build 408.
 
 Next: 2.1d, the `RESERVING` sweeper.

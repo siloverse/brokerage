@@ -31,7 +31,7 @@ class PlaceOrderServiceTest : BaseUnitTest() {
     lateinit var orderRepository: OrderRepository
 
     @Mock
-    lateinit var holdService: OrderHoldService
+    lateinit var orderHoldService: OrderHoldService
 
     @Mock
     lateinit var ordersMapper: OrdersMapper
@@ -72,7 +72,7 @@ class PlaceOrderServiceTest : BaseUnitTest() {
     }
 
     private fun holdPlaced() {
-        whenever(holdService.holdFunds(reserving)).thenReturn(HoldResult.Placed(holdUuid, replayed = false))
+        whenever(orderHoldService.holdFunds(reserving)).thenReturn(HoldResult.Placed(holdUuid, replayed = false))
     }
 
     @Test
@@ -83,7 +83,7 @@ class PlaceOrderServiceTest : BaseUnitTest() {
 
         assertEquals(PlaceOrderReceipt.Placed(pendingSubmission, replayed = true), receipt)
         verify(orderRepository, never()).add(any())
-        verify(holdService, never()).holdFunds(any())
+        verify(orderHoldService, never()).holdFunds(any())
     }
 
     @Test
@@ -98,7 +98,7 @@ class PlaceOrderServiceTest : BaseUnitTest() {
 
         assertEquals(PlaceOrderReceipt.Placed(pendingSubmission, replayed = false), receipt)
         verify(orderRepository).add(reserving)
-        verify(holdService).holdFunds(reserving)
+        verify(orderHoldService).holdFunds(reserving)
     }
 
     @Test
@@ -110,13 +110,13 @@ class PlaceOrderServiceTest : BaseUnitTest() {
         val receipt = service.placeOrder(instruction)
 
         assertEquals(PlaceOrderReceipt.Placed(pendingSubmission, replayed = true), receipt)
-        verify(holdService, never()).holdFunds(any())
+        verify(orderHoldService, never()).holdFunds(any())
     }
 
     @Test
     fun `a refused hold deletes the reserving order and returns the reason`() {
         newOrderMapped()
-        whenever(holdService.holdFunds(reserving))
+        whenever(orderHoldService.holdFunds(reserving))
             .thenReturn(HoldResult.Refused(HoldRefusalReason.INSUFFICIENT_BALANCE))
 
         val receipt = service.placeOrder(instruction)
@@ -150,5 +150,17 @@ class PlaceOrderServiceTest : BaseUnitTest() {
         val error = assertThrows<IllegalStateException> { service.placeOrder(instruction) }
 
         assertEquals("Order $orderUuid vanished after its hold was placed", error.message)
+    }
+
+    @Test
+    fun `losing the insert race to an order that was then refused and deleted fails loudly`() {
+        whenever(orderRepository.findByIdempotencyKey(user, key)).thenReturn(null, null)
+        whenever(ordersMapper.map(instruction, OrderStatus.RESERVING)).thenReturn(reserving)
+        whenever(orderRepository.add(reserving)).thenThrow(DuplicateOrderException(user, key))
+
+        val error = assertThrows<IllegalStateException> { service.placeOrder(instruction) }
+
+        assertEquals("Order with key $key of user $user vanished after a duplicate insert", error.message)
+        verify(orderHoldService, never()).holdFunds(any())
     }
 }
