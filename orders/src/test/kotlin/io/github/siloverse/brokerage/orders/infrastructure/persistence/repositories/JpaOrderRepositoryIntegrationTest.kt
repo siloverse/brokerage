@@ -7,14 +7,18 @@ import io.github.siloverse.brokerage.orders.domain.Quantity
 import io.github.siloverse.brokerage.orders.domain.Side
 import io.github.siloverse.brokerage.orders.domain.order.exception.DuplicateOrderException
 import io.github.siloverse.brokerage.orders.domain.order.model.Order
+import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import io.github.siloverse.brokerage.orders.domain.order.repositories.OrderRepository
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.transaction.PlatformTransactionManager
 import java.util.UUID
 import javax.sql.DataSource
@@ -41,6 +45,7 @@ class JpaOrderRepositoryIntegrationTest : BaseIntegrationTest() {
         quantity = Quantity(10),
         limitPrice = Price(15_050),
         status = OrderStatus.RESERVING,
+        abandonReason = null,
     )
 
     @Test
@@ -90,10 +95,72 @@ class JpaOrderRepositoryIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `the table lives in the orders schema and was created by flyway`() {
+    fun `a move from the expected status changes the status and writes no reason`() {
+        val order = anOrder()
+        repository.add(order)
+
+        assertTrue(repository.changeStatus(order.uuid, OrderStatus.RESERVING, OrderStatus.PENDING_SUBMISSION, null))
+
+        assertEquals(order.copy(status = OrderStatus.PENDING_SUBMISSION), repository.findByUuid(order.uuid))
+    }
+
+    @Test
+    fun `a move into releasing stores the reason and the move to abandoned keeps it`() {
+        val order = anOrder()
+        repository.add(order)
+
+        assertTrue(
+            repository.changeStatus(
+                order.uuid, OrderStatus.RESERVING, OrderStatus.RELEASING, AbandonReason.INSUFFICIENT_BALANCE
+            )
+        )
+        assertTrue(
+            repository.changeStatus(
+                order.uuid, OrderStatus.RELEASING, OrderStatus.ABANDONED, AbandonReason.INSUFFICIENT_BALANCE
+            )
+        )
+
+        assertEquals(
+            order.copy(status = OrderStatus.ABANDONED, abandonReason = AbandonReason.INSUFFICIENT_BALANCE),
+            repository.findByUuid(order.uuid),
+        )
+    }
+
+    @Test
+    fun `a move from a status the order is no longer in changes nothing`() {
+        val order = anOrder()
+        repository.add(order)
+        repository.changeStatus(order.uuid, OrderStatus.RESERVING, OrderStatus.PENDING_SUBMISSION, null)
+
+        assertFalse(
+            repository.changeStatus(
+                order.uuid, OrderStatus.RESERVING, OrderStatus.RELEASING, AbandonReason.INSUFFICIENT_BALANCE
+            )
+        )
+        assertEquals(order.copy(status = OrderStatus.PENDING_SUBMISSION), repository.findByUuid(order.uuid))
+    }
+
+    @Test
+    fun `the database refuses a releasing order without a reason and a placed order with one`() {
+        val order = anOrder()
+        repository.add(order)
+
+        assertThrows<DataIntegrityViolationException> {
+            repository.changeStatus(order.uuid, OrderStatus.RESERVING, OrderStatus.RELEASING, null)
+        }
+        assertThrows<DataIntegrityViolationException> {
+            repository.changeStatus(
+                order.uuid, OrderStatus.RESERVING, OrderStatus.PENDING_SUBMISSION, AbandonReason.INSUFFICIENT_BALANCE
+            )
+        }
+        assertEquals(order, repository.findByUuid(order.uuid))
+    }
+
+    @Test
+    fun `the table lives in the orders schema and was migrated to version 2 by flyway`() {
         dataSource.connection.use { connection ->
             val rows = connection.createStatement().executeQuery(
-                "select count(*) from orders.flyway_schema_history where success and version = '1'"
+                "select count(*) from orders.flyway_schema_history where success and version = '2'"
             )
             rows.next()
             assertEquals(1, rows.getInt(1))

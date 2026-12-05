@@ -3,12 +3,13 @@ package io.github.siloverse.brokerage.orders.infrastructure.web.controllers
 import io.github.siloverse.brokerage.ledger.api.holds.model.enums.HoldAsset
 import io.github.siloverse.brokerage.ledger.api.holds.model.enums.HoldRefusalReason
 import io.github.siloverse.brokerage.ledger.api.holds.model.request.HoldFunds
+import io.github.siloverse.brokerage.ledger.api.holds.model.response.CloseResult
 import io.github.siloverse.brokerage.ledger.api.holds.model.response.HoldResult
 import io.github.siloverse.brokerage.orders.BaseIntegrationTest
+import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import io.github.siloverse.brokerage.orders.domain.order.repositories.OrderRepository
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
@@ -108,16 +109,69 @@ class OrderControllerIntegrationTest : BaseIntegrationTest() {
     }
 
     @Test
-    fun `a refused hold answers 409 with the reason and leaves no order behind`() {
+    fun `a refused hold answers 409 with the reason, closes the reference and keeps the order as abandoned`() {
         whenever(holds.hold(any())).thenReturn(HoldResult.Refused(HoldRefusalReason.INSUFFICIENT_BALANCE))
+        whenever(holds.releaseAndClose(any())).thenReturn(CloseResult.ClosedWithoutHold)
         val user = UUID.randomUUID()
         val key = UUID.randomUUID()
 
         val result = placeOrder(user, key)
 
         assertEquals(409, result.response.status)
-        assertEquals(HoldRefusalReason.INSUFFICIENT_BALANCE.name, field(result, "reason"))
-        assertNull(orderRepository.findByIdempotencyKey(user, key))
+        assertEquals(AbandonReason.INSUFFICIENT_BALANCE.name, field(result, "reason"))
+        val order = orderRepository.findByIdempotencyKey(user, key)!!
+        assertEquals(order.uuid.toString(), field(result, "orderUuid"))
+        assertEquals(OrderStatus.ABANDONED, order.status)
+        assertEquals(AbandonReason.INSUFFICIENT_BALANCE, order.abandonReason)
+        verify(holds).releaseAndClose(order.uuid)
+    }
+
+    @Test
+    fun `the same key after a refusal answers 409 again and asks the ledger nothing more`() {
+        whenever(holds.hold(any())).thenReturn(HoldResult.Refused(HoldRefusalReason.INSUFFICIENT_BALANCE))
+        whenever(holds.releaseAndClose(any())).thenReturn(CloseResult.ClosedWithoutHold)
+        val user = UUID.randomUUID()
+        val key = UUID.randomUUID()
+
+        val first = placeOrder(user, key)
+        val second = placeOrder(user, key)
+
+        assertEquals(409, second.response.status)
+        assertEquals(field(first, "orderUuid"), field(second, "orderUuid"))
+        assertEquals(AbandonReason.INSUFFICIENT_BALANCE.name, field(second, "reason"))
+        verify(holds, times(1)).hold(any())
+        verify(holds, times(1)).releaseAndClose(any())
+    }
+
+    @Test
+    fun `the same key while the order is still reserving answers 202 and asks for no second hold`() {
+        whenever(holds.hold(any())).thenThrow(PessimisticLockingFailureException("deadlock detected"))
+        val user = UUID.randomUUID()
+        val key = UUID.randomUUID()
+
+        val first = placeOrder(user, key)
+        val second = placeOrder(user, key)
+
+        assertEquals(503, first.response.status)
+        assertEquals(202, second.response.status)
+        assertEquals(OrderStatus.RESERVING.name, field(second, "status"))
+        verify(holds, times(1)).hold(any())
+    }
+
+    @Test
+    fun `the same key with a different order answers 422 and changes nothing`() {
+        holdPlaced()
+        val user = UUID.randomUUID()
+        val key = UUID.randomUUID()
+
+        val first = placeOrder(user, key, quantity = 10)
+        val second = placeOrder(user, key, quantity = 11)
+
+        assertEquals(422, second.response.status)
+        val order = orderRepository.findByIdempotencyKey(user, key)!!
+        assertEquals(field(first, "uuid"), order.uuid.toString())
+        assertEquals(10, order.quantity.shares)
+        verify(holds, times(1)).hold(any())
     }
 
     @Test
