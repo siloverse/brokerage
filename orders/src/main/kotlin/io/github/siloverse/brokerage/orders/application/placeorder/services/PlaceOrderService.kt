@@ -32,7 +32,7 @@ class PlaceOrderService(
 
         return when (val holdResult = orderHoldService.holdFunds(newOrder)) {
             is HoldResult.Refused -> refuse(newOrder, holdResult)
-            is HoldResult.Placed -> confirm(newOrder)
+            is HoldResult.Placed -> confirm(newOrder, holdResult)
         }
     }
 
@@ -58,7 +58,7 @@ class PlaceOrderService(
         return PlaceOrderReceipt.Refused(reason = refused.holdRefusalReason)
     }
 
-    private fun confirm(order: Order): PlaceOrderReceipt.Placed {
+    private fun confirm(order: Order, placed: HoldResult.Placed): PlaceOrderReceipt.Placed {
         val statusChanged = orderRepository.changeStatus(
             uuid = order.uuid,
             from = OrderStatus.RESERVING,
@@ -72,6 +72,12 @@ class PlaceOrderService(
         }
         val confirmed = orderRepository.findByUuid(order.uuid)
             ?: throw IllegalStateException("Order ${order.uuid} vanished after its hold was placed")
+        logger.info(
+            "Order {} of user {} placed ({}): {} {} x {} at {} minor units; hold {}",
+            confirmed.uuid, confirmed.userUuid, confirmed.status,
+            confirmed.side, confirmed.quantity.shares, confirmed.instrument.symbol, confirmed.limitPrice.minorUnits,
+            placed.holdUuid,
+        )
         return PlaceOrderReceipt.Placed(order = confirmed, replayed = false)
     }
 }
