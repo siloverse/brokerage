@@ -17,9 +17,13 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.http.MediaType
+import org.springframework.jdbc.UncategorizedSQLException
+import org.springframework.transaction.CannotCreateTransactionException
 import org.springframework.test.web.servlet.MvcResult
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import java.sql.SQLException
 import java.util.UUID
 
 class OrderControllerIntegrationTest : BaseIntegrationTest() {
@@ -130,5 +134,37 @@ class OrderControllerIntegrationTest : BaseIntegrationTest() {
 
         assertEquals(400, result.response.status)
         verify(holds, never()).hold(any())
+    }
+
+    @Test
+    fun `a deadlock in the ledger answers 503 with Retry-After and leaves the order reserving for the sweeper`() {
+        whenever(holds.hold(any())).thenThrow(PessimisticLockingFailureException("deadlock detected"))
+        val user = UUID.randomUUID()
+        val key = UUID.randomUUID()
+
+        val result = placeOrder(user, key)
+
+        assertEquals(503, result.response.status)
+        assertEquals("1", result.response.getHeader("Retry-After"))
+        assertEquals(OrderStatus.RESERVING, orderRepository.findByIdempotencyKey(user, key)!!.status)
+    }
+
+    @Test
+    fun `a lock timeout in the ledger answers 503`() {
+        whenever(holds.hold(any()))
+            .thenThrow(UncategorizedSQLException("hold", "select", SQLException("lock timeout", "55P03")))
+
+        val result = placeOrder(UUID.randomUUID(), UUID.randomUUID())
+
+        assertEquals(503, result.response.status)
+    }
+
+    @Test
+    fun `no free database connection answers 503`() {
+        whenever(holds.hold(any())).thenThrow(CannotCreateTransactionException("no connection"))
+
+        val result = placeOrder(UUID.randomUUID(), UUID.randomUUID())
+
+        assertEquals(503, result.response.status)
     }
 }
