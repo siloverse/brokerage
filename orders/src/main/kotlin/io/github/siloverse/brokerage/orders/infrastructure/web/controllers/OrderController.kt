@@ -6,6 +6,7 @@ import io.github.siloverse.brokerage.orders.application.placeorder.services.Plac
 import io.github.siloverse.brokerage.orders.domain.Instrument
 import io.github.siloverse.brokerage.orders.domain.Price
 import io.github.siloverse.brokerage.orders.domain.Quantity
+import io.github.siloverse.brokerage.orders.domain.order.exception.IdempotencyKeyReusedException
 import io.github.siloverse.brokerage.orders.domain.order.model.Order
 import io.github.siloverse.brokerage.orders.infrastructure.web.model.request.PlaceOrderRequest
 import io.github.siloverse.brokerage.orders.infrastructure.web.model.response.OrderRefusedResponse
@@ -49,10 +50,18 @@ class OrderController(private val placeOrderService: PlaceOrderService) {
                 ResponseEntity.status(status).body(receipt.order.toResponse())
             }
 
-            is PlaceOrderReceipt.Refused ->
-                ResponseEntity.status(HttpStatus.CONFLICT).body(OrderRefusedResponse(receipt.reason))
+            is PlaceOrderReceipt.Abandoned ->
+                ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(OrderRefusedResponse(orderUuid = receipt.order.uuid, reason = receipt.reason))
+
+            is PlaceOrderReceipt.InProgress ->
+                ResponseEntity.status(HttpStatus.ACCEPTED).body(receipt.order.toResponse())
         }
     }
+
+    @ExceptionHandler(IdempotencyKeyReusedException::class)
+    fun keyReused(e: IdempotencyKeyReusedException): ResponseEntity<Map<String, String?>> =
+        ResponseEntity.unprocessableEntity().body(mapOf("error" to e.message))
 
     @ExceptionHandler(IllegalArgumentException::class)
     fun invalid(e: IllegalArgumentException): ResponseEntity<Map<String, String?>> =

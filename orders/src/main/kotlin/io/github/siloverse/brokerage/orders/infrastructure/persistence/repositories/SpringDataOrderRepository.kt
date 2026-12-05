@@ -1,5 +1,6 @@
 package io.github.siloverse.brokerage.orders.infrastructure.persistence.repositories
 
+import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import io.github.siloverse.brokerage.orders.infrastructure.persistence.entities.OrderEntity
 import org.springframework.data.jpa.repository.JpaRepository
@@ -20,14 +21,15 @@ interface SpringDataOrderRepository : JpaRepository<OrderEntity, Long> {
     @Query(
         """
     update OrderEntity o
-       set o.status = :to, o.updatedAt = :now
+       set o.status = :to, o.abandonReason = :abandonReason, o.updatedAt = :now
      where o.uuid = :uuid and o.status = :from
 """
     )
-    fun changeStatus(uuid: UUID, from: OrderStatus, to: OrderStatus, now: OffsetDateTime): Int
-
-    @Modifying
-    @Transactional(transactionManager = "ordersTransactionManager")
-    @Query("delete from OrderEntity o where o.uuid = :uuid and o.status = :status")
-    fun deleteInStatus(uuid: UUID, status: OrderStatus): Int
+    fun changeStatus(
+        uuid: UUID,
+        from: OrderStatus,
+        to: OrderStatus,
+        abandonReason: AbandonReason?,
+        now: OffsetDateTime
+    ): Int
 }

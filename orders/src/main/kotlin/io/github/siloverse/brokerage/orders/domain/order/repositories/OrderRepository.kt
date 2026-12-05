@@ -1,6 +1,7 @@
 package io.github.siloverse.brokerage.orders.domain.order.repositories
 
 import io.github.siloverse.brokerage.orders.domain.order.model.Order
+import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import java.util.UUID
 
@@ -12,7 +13,5 @@ interface OrderRepository {
 
     fun findByIdempotencyKey(userUuid: UUID, idempotencyKey: UUID): Order?
 
-    fun changeStatus(uuid: UUID, from: OrderStatus, to: OrderStatus): Boolean
-
-    fun deleteInStatus(uuid: UUID, status: OrderStatus): Boolean
+    fun changeStatus(uuid: UUID, from: OrderStatus, to: OrderStatus, abandonReason: AbandonReason?): Boolean
 }

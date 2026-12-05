@@ -1,7 +1,9 @@
 package io.github.siloverse.brokerage.orders.infrastructure.web.model.response
 
-import io.github.siloverse.brokerage.ledger.api.holds.model.enums.HoldRefusalReason
+import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
+import java.util.UUID
 
 data class OrderRefusedResponse(
-    val reason: HoldRefusalReason,
+    val orderUuid: UUID,
+    val reason: AbandonReason,
 )
