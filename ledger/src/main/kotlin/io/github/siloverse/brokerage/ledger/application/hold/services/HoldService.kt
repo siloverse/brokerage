@@ -1,30 +1,41 @@
 package io.github.siloverse.brokerage.ledger.application.hold.services
 
-import io.github.siloverse.brokerage.ledger.application.hold.exception.HoldNotFoundException
+import io.github.siloverse.brokerage.ledger.application.hold.model.HoldCloseReceipt
 import io.github.siloverse.brokerage.ledger.application.hold.model.HoldInstruction
 import io.github.siloverse.brokerage.ledger.application.hold.model.HoldReceipt
-import io.github.siloverse.brokerage.ledger.application.hold.model.HoldReleaseReceipt
 import io.github.siloverse.brokerage.ledger.domain.account.exception.InsufficientFundsException
 import io.github.siloverse.brokerage.ledger.domain.account.model.enums.AccountType
-import io.github.siloverse.brokerage.ledger.domain.account.model.enums.AssetType
 import io.github.siloverse.brokerage.ledger.domain.account.repositories.AccountRepository
+import io.github.siloverse.brokerage.ledger.domain.hold.exception.HoldReferenceClosedException
+import io.github.siloverse.brokerage.ledger.domain.hold.model.enums.HoldReferenceState
+import io.github.siloverse.brokerage.ledger.domain.hold.repositories.HoldReferenceRepository
 import io.github.siloverse.brokerage.ledger.domain.hold.repositories.HoldRepository
 import io.github.siloverse.identifiers.core.UuidV7
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.util.UUID
+import java.util.*
 
 @Service
 class HoldService(
     private val accountRepository: AccountRepository,
-    private val holdRepository: HoldRepository
+    private val holdRepository: HoldRepository,
+    private val holdReferenceRepository: HoldReferenceRepository
 ) {
 
     private val logger = LoggerFactory.getLogger(javaClass)
 
     @Transactional(transactionManager = "ledgerTransactionManager")
     fun hold(holdInstruction: HoldInstruction): HoldReceipt {
+
+        holdReferenceRepository.ensureOpen(holdInstruction.reference)
+        if (holdReferenceRepository.lockState(holdInstruction.reference) == HoldReferenceState.CLOSED) {
+            throw HoldReferenceClosedException(
+                reference = holdInstruction.reference,
+                userUuid = holdInstruction.userUuid,
+            )
+        }
+
         val accountIdentifier = accountRepository.ensureAccount(
             accountType = AccountType.USER,
             assetType = holdInstruction.assetType,
@@ -69,36 +80,26 @@ class HoldService(
     }
 
     @Transactional(transactionManager = "ledgerTransactionManager")
-    fun releaseHold(reference: UUID): HoldReleaseReceipt {
+    fun releaseAndClose(reference: UUID): HoldCloseReceipt {
 
-        val releasedHold = holdRepository.release(
-            reference = reference
-        )
-
-        if (releasedHold == null) {
-            val holdUuid = holdRepository.findUuidByReference(reference)
-            if (holdUuid == null) {
-                throw HoldNotFoundException(
-                    reference = reference
-                )
-            } else {
-                return HoldReleaseReceipt(
-                    holdUuid = holdUuid,
-                    reference = reference,
-                    replayed = true
-                )
-            }
+        if (holdReferenceRepository.insertClosed(reference)) {
+            return HoldCloseReceipt.ClosedWithoutHold
         }
 
-        accountRepository.release(
-            accountId = releasedHold.accountId,
-            amount = releasedHold.released
-        )
+        if (holdReferenceRepository.lockState(reference) == HoldReferenceState.CLOSED) {
+            return HoldCloseReceipt.AlreadyClosed
+        }
 
-        return HoldReleaseReceipt(
-            holdUuid = releasedHold.uuid,
-            reference = reference,
-            replayed = false
-        )
+        holdReferenceRepository.close(reference)
+
+        val releasedHold = holdRepository.release(reference)
+
+        if (releasedHold != null) {
+            accountRepository.release(accountId = releasedHold.accountId, amount = releasedHold.released)
+            return HoldCloseReceipt.Released(holdUuid = releasedHold.uuid, releasedAmount = releasedHold.released)
+        }
+        val holdUuid = holdRepository.findUuidByReference(reference)
+            ?: return HoldCloseReceipt.ClosedWithoutHold
+        return HoldCloseReceipt.Released(holdUuid = holdUuid, releasedAmount = 0)
     }
 }
