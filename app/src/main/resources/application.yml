@@ -49,6 +49,13 @@ brokerage:
       url: jdbc:postgresql://postgres.macgrant-platform.test:5432/brokerage
       username: ledger
       password: ledger
+  orders:
+    datasource:
+      url: jdbc:postgresql://postgres.macgrant-platform.test:5432/brokerage
+      username: orders
+      password: orders
+    fee-settings:
+      max-fee-minor: 100
 
 messaging:
   rabbitmq:

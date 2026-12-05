@@ -15,6 +15,7 @@ allOpen {
 
 dependencies {
     implementation(project(":fix"))
+    implementation(project(":ledger"))
 
     implementation(platform(local.spring.modulith.bom))
     implementation(platform(local.siloverse.identifiers.bom))
@@ -27,12 +28,16 @@ dependencies {
     implementation(kotlin("reflect"))
     runtimeOnly(local.flyway.postgresql)
     runtimeOnly(local.postgresql)
+    implementation(libs.bundles.spring.web)
+    implementation(local.siloverse.identifiers.core)
 
     testFixturesImplementation(platform(SiloverseBuild.platformNotation))
     testFixturesApi("org.junit.jupiter:junit-jupiter")
     testFixturesApi(local.kotlinx.coroutines.test)
 
     testImplementation(local.spring.boot.starter.test)
+    testImplementation(local.mockito.kotlin)
+    testImplementation(local.spring.boot.webmvc.test)
     testImplementation(local.spring.boot.testcontainers)
     testImplementation(libs.testcontainers.postgresql)
 }
