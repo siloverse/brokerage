@@ -23,7 +23,7 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.util.UUID
 
-class PlaceOrderSagaTest : BaseUnitTest() {
+class OrderIntakeServiceTest : BaseUnitTest() {
 
     @Mock
     lateinit var orderRepository: OrderRepository
@@ -32,7 +32,7 @@ class PlaceOrderSagaTest : BaseUnitTest() {
     lateinit var orderHoldService: OrderHoldService
 
     @InjectMocks
-    lateinit var saga: PlaceOrderSaga
+    lateinit var orderIntakeService: OrderIntakeService
 
     private val orderUuid = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 
@@ -62,11 +62,11 @@ class PlaceOrderSagaTest : BaseUnitTest() {
     }
 
     @Test
-    fun `a placed hold ends the saga in pending submission`() {
+    fun `a placed hold ends the intake in pending submission`() {
         whenever(orderHoldService.holdFunds(reserving)).thenReturn(HoldOutcome.HoldPlaced)
         moves(OrderStatus.RESERVING, OrderStatus.PENDING_SUBMISSION, null)
 
-        assertEquals(pendingSubmission, saga.advance(reserving))
+        assertEquals(pendingSubmission, orderIntakeService.finish(reserving))
         verify(orderHoldService, never()).closeHold(any())
     }
 
@@ -78,7 +78,7 @@ class PlaceOrderSagaTest : BaseUnitTest() {
         whenever(orderHoldService.closeHold(releasing)).thenReturn(HoldOutcome.HoldClosed)
         moves(OrderStatus.RELEASING, OrderStatus.ABANDONED, AbandonReason.INSUFFICIENT_BALANCE)
 
-        assertEquals(abandoned, saga.advance(reserving))
+        assertEquals(abandoned, orderIntakeService.finish(reserving))
         inOrder(orderHoldService, orderRepository) {
             verify(orderHoldService).holdFunds(reserving)
             verify(orderRepository).changeStatus(
@@ -96,14 +96,14 @@ class PlaceOrderSagaTest : BaseUnitTest() {
         whenever(orderHoldService.closeHold(releasing)).thenReturn(HoldOutcome.HoldClosed)
         moves(OrderStatus.RELEASING, OrderStatus.ABANDONED, AbandonReason.INSUFFICIENT_BALANCE)
 
-        assertEquals(abandoned, saga.advance(releasing))
+        assertEquals(abandoned, orderIntakeService.finish(releasing))
         verify(orderHoldService, never()).holdFunds(any())
     }
 
     @Test
-    fun `an order already at the end of the saga calls nothing`() {
-        assertEquals(pendingSubmission, saga.advance(pendingSubmission))
-        assertEquals(abandoned, saga.advance(abandoned))
+    fun `an order already at the end of its intake calls nothing`() {
+        assertEquals(pendingSubmission, orderIntakeService.finish(pendingSubmission))
+        assertEquals(abandoned, orderIntakeService.finish(abandoned))
         verify(orderHoldService, never()).holdFunds(any())
         verify(orderHoldService, never()).closeHold(any())
         verify(orderRepository, never()).changeStatus(any(), any(), any(), anyOrNull())
@@ -115,7 +115,7 @@ class PlaceOrderSagaTest : BaseUnitTest() {
         moves(OrderStatus.RESERVING, OrderStatus.PENDING_SUBMISSION, null, wins = false)
         whenever(orderRepository.findByUuid(orderUuid)).thenReturn(pendingSubmission)
 
-        assertEquals(pendingSubmission, saga.advance(reserving))
+        assertEquals(pendingSubmission, orderIntakeService.finish(reserving))
         verify(orderHoldService, never()).closeHold(any())
     }
 
@@ -127,7 +127,7 @@ class PlaceOrderSagaTest : BaseUnitTest() {
         whenever(orderHoldService.closeHold(releasing)).thenReturn(HoldOutcome.HoldClosed)
         moves(OrderStatus.RELEASING, OrderStatus.ABANDONED, AbandonReason.INSUFFICIENT_BALANCE)
 
-        assertEquals(abandoned, saga.advance(reserving))
+        assertEquals(abandoned, orderIntakeService.finish(reserving))
         verify(orderHoldService).closeHold(releasing)
     }
 
@@ -138,7 +138,7 @@ class PlaceOrderSagaTest : BaseUnitTest() {
         moves(OrderStatus.RESERVING, OrderStatus.RELEASING, AbandonReason.INSUFFICIENT_BALANCE, wins = false)
         whenever(orderRepository.findByUuid(orderUuid)).thenReturn(pendingSubmission)
 
-        assertEquals(pendingSubmission, saga.advance(reserving))
+        assertEquals(pendingSubmission, orderIntakeService.finish(reserving))
         verify(orderHoldService, never()).closeHold(any())
     }
 
@@ -146,7 +146,7 @@ class PlaceOrderSagaTest : BaseUnitTest() {
     fun `a failing ledger call leaves the order where it was`() {
         whenever(orderHoldService.holdFunds(reserving)).thenThrow(IllegalStateException("ledger down"))
 
-        assertThrows<IllegalStateException> { saga.advance(reserving) }
+        assertThrows<IllegalStateException> { orderIntakeService.finish(reserving) }
         verify(orderRepository, never()).changeStatus(any(), any(), any(), anyOrNull())
     }
 
@@ -156,7 +156,7 @@ class PlaceOrderSagaTest : BaseUnitTest() {
         moves(OrderStatus.RESERVING, OrderStatus.PENDING_SUBMISSION, null, wins = false)
         whenever(orderRepository.findByUuid(orderUuid)).thenReturn(reserving)
 
-        val error = assertThrows<IllegalStateException> { saga.advance(reserving) }
+        val error = assertThrows<IllegalStateException> { orderIntakeService.finish(reserving) }
 
         assertEquals(
             "Order $orderUuid is still RESERVING but moving it to PENDING_SUBMISSION changed no row",
@@ -171,8 +171,8 @@ class PlaceOrderSagaTest : BaseUnitTest() {
         moves(OrderStatus.RESERVING, OrderStatus.PENDING_SUBMISSION, null, wins = false)
         whenever(orderRepository.findByUuid(orderUuid)).thenReturn(null)
 
-        val error = assertThrows<IllegalStateException> { saga.advance(reserving) }
+        val error = assertThrows<IllegalStateException> { orderIntakeService.finish(reserving) }
 
-        assertEquals("Order $orderUuid vanished during its saga", error.message)
+        assertEquals("Order $orderUuid vanished during its intake", error.message)
     }
 }
