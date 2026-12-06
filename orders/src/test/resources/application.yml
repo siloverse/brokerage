@@ -11,3 +11,8 @@ brokerage:
       password: test
     fee-settings:
       max-fee-minor: 100
+    intake-sweeper:
+      enabled: false
+      age: 60s
+      interval: 10s
+      batch-size: 100
