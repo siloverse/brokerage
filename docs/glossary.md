@@ -67,6 +67,7 @@ code name in brackets. A chapter that introduces a new word adds it here in the 
 | **execution report** | The venue's message about an order: accepted, filled, cancelled, rejected, expired. |
 | **order intake** | `OrderIntakeService.finish`: one loop, used by the request and the sweeper, that takes an order from `reserving` to `pending_submission` (taken in) or `abandoned` (turned away). A saga (Richardson, *Microservices Patterns* ch 4): a failed step leaves the state as it was; recovery always goes forward. |
 | **place order** | The user's act of giving the broker an order (`PlaceOrderService`, `POST /api/orders`). The trading word; not "create": a placed order may still be turned away. |
+| **intake sweeper** | `OrderIntakeSweeper`: every 10 s, finishes orders stuck in `reserving` or `releasing` for more than 60 s, oldest first, one page per run. Safe on every instance at once; a leader would only save duplicate work. |
 | **intake state** | `reserving` (asking for the hold), `releasing` (the hold was refused; closing its reference), `abandoned` (closed; the order will never trade). Rows are never deleted. |
 | **abandon reason** | Why an order was abandoned (`INSUFFICIENT_BALANCE`, `REFERENCE_CLOSED`). Set when it enters `releasing`, never changed. |
 | **lifecycle state** | What the broker knows happened to the order: `pending_submission`, `accepted`, `partially_filled`, `filled`, `cancelled`, `expired`, `rejected`. |
