@@ -10,6 +10,9 @@ import io.github.siloverse.brokerage.orders.domain.order.model.Order
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import io.github.siloverse.brokerage.orders.domain.order.repositories.OrderRepository
+import io.github.siloverse.pagination.core.offset.OffsetRequest
+import io.github.siloverse.pagination.core.sort.SortOrder
+import io.github.siloverse.pagination.core.sort.SortRequest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -20,6 +23,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.transaction.PlatformTransactionManager
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -156,11 +161,67 @@ class JpaOrderRepositoryIntegrationTest : BaseIntegrationTest() {
         assertEquals(order, repository.findByUuid(order.uuid))
     }
 
+    private fun addUpdatedAt(order: Order, updatedAt: OffsetDateTime): Order {
+        repository.add(order)
+        dataSource.connection.use { connection ->
+            connection.prepareStatement("update orders.orders set updated_at = ? where uuid = ?").use {
+                it.setObject(1, updatedAt)
+                it.setObject(2, order.uuid)
+                it.executeUpdate()
+            }
+        }
+        return order
+    }
+
+    private fun day(month: Int, day: Int) = OffsetDateTime.of(1971, month, day, 12, 0, 0, 0, ZoneOffset.UTC)
+
+    private fun oldestFirst(size: Int) =
+        OffsetRequest(page = 0, size = size, sort = SortRequest(listOf(SortOrder("updatedAt"))))
+
     @Test
-    fun `the table lives in the orders schema and was migrated to version 2 by flyway`() {
+    fun `orders stuck in intake before the cutoff come back oldest first, capped by the page size`() {
+        val releasing = addUpdatedAt(
+            anOrder().copy(status = OrderStatus.RELEASING, abandonReason = AbandonReason.INSUFFICIENT_BALANCE),
+            day(1, 3),
+        )
+        val oldest = addUpdatedAt(anOrder(), day(1, 1))
+        val reserving = addUpdatedAt(anOrder(), day(1, 2))
+        addUpdatedAt(anOrder().copy(status = OrderStatus.PENDING_SUBMISSION), day(1, 4))
+        addUpdatedAt(
+            anOrder().copy(status = OrderStatus.ABANDONED, abandonReason = AbandonReason.INSUFFICIENT_BALANCE),
+            day(1, 5),
+        )
+        addUpdatedAt(anOrder(), day(2, 1))
+        val cutoff = day(1, 31)
+
+        assertEquals(listOf(oldest, reserving, releasing), repository.findStuckInIntake(cutoff, oldestFirst(size = 10)))
+        assertEquals(listOf(oldest, reserving), repository.findStuckInIntake(cutoff, oldestFirst(size = 2)))
+    }
+
+    @Test
+    fun `an added order is stamped on insert, updated never before created`() {
+        val order = anOrder()
+
+        repository.add(order)
+
+        dataSource.connection.use { connection ->
+            connection.prepareStatement("select created_at, updated_at from orders.orders where uuid = ?").use {
+                it.setObject(1, order.uuid)
+                it.executeQuery().use { rows ->
+                    rows.next()
+                    val createdAt = rows.getObject(1, OffsetDateTime::class.java)
+                    val updatedAt = rows.getObject(2, OffsetDateTime::class.java)
+                    assertFalse(updatedAt.isBefore(createdAt))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the table lives in the orders schema and was migrated to version 3 by flyway`() {
         dataSource.connection.use { connection ->
             val rows = connection.createStatement().executeQuery(
-                "select count(*) from orders.flyway_schema_history where success and version = '2'"
+                "select count(*) from orders.flyway_schema_history where success and version = '3'"
             )
             rows.next()
             assertEquals(1, rows.getInt(1))
