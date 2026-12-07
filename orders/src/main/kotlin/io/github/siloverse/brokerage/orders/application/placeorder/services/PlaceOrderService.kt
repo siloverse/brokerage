@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service
 @Service
 class PlaceOrderService(
     private val orderRepository: OrderRepository,
-    private val orderIntakeService: OrderIntakeService,
+    private val placeOrderSaga: PlaceOrderSaga,
     private val ordersMapper: OrdersMapper,
 ) {
 
@@ -28,7 +28,7 @@ class PlaceOrderService(
                 )
         }
 
-        return answer(orderIntakeService.finish(newOrder), replayed = false)
+        return answer(placeOrderSaga.advance(newOrder), replayed = false)
     }
 
     private fun replay(instruction: PlaceOrderInstruction): PlaceOrderReceipt? {
