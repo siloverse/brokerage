@@ -10,9 +10,8 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
+import jakarta.persistence.PreUpdate
 import jakarta.persistence.Table
-import org.hibernate.annotations.CreationTimestamp
-import org.hibernate.annotations.UpdateTimestamp
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -55,11 +54,15 @@ class OrderEntity(
     @Column(name = "abandon_reason")
     var abandonReason: AbandonReason? = null,
 
-    @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     var createdAt: OffsetDateTime = OffsetDateTime.now(),
 
-    @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     var updatedAt: OffsetDateTime = OffsetDateTime.now(),
-)
+) {
+
+    @PreUpdate
+    fun touch() {
+        updatedAt = OffsetDateTime.now()
+    }
+}

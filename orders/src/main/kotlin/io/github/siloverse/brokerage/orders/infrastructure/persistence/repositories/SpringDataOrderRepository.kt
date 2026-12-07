@@ -3,7 +3,6 @@ package io.github.siloverse.brokerage.orders.infrastructure.persistence.reposito
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReason
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import io.github.siloverse.brokerage.orders.infrastructure.persistence.entities.OrderEntity
-import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -16,12 +15,6 @@ interface SpringDataOrderRepository : JpaRepository<OrderEntity, Long> {
     fun findByUuid(uuid: UUID): OrderEntity?
 
     fun findByUserUuidAndIdempotencyKey(userUuid: UUID, idempotencyKey: UUID): OrderEntity?
-
-    fun findByStatusInAndUpdatedAtBefore(
-        statuses: Collection<OrderStatus>,
-        updatedBefore: OffsetDateTime,
-        pageable: Pageable
-    ): List<OrderEntity>
 
     @Modifying
     @Transactional(transactionManager = "ordersTransactionManager")
