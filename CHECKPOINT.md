@@ -1830,3 +1830,66 @@ Mentioned, not added: user cancel and timeout as abandon reasons; `abandoned_at`
 order's status.
 
 Next: 2.1d-3, the sweeper.
+
+## 2026-12-06 — 2.1d-3 The intake sweeper
+
+The last piece of 2.1d. A crash, a 503 or a lost reply can leave an order in `RESERVING` or
+`RELEASING`. Now nothing stays there.
+
+- **`OrderIntakeSweeper.sweep()`** reads one page of orders not updated for 60 s, in `RESERVING`
+  or `RELEASING`, oldest first, and calls `OrderIntakeService.finish` on each. A failing order is
+  logged with its stack trace and counted; the orders behind it go on. Counter
+  `orders.intake.sweeper.rows{outcome=placed|abandoned|failed}`.
+- **`OrderIntakeSweeperTask`**: `@Scheduled(fixedDelay = 10s)`, so runs never overlap in one
+  instance; `@Component` + `@ConditionalOnBooleanProperty`, off in tests (they call `sweep()`).
+  Settings: `brokerage.orders.intake-sweeper` (`enabled`, `age`, `interval`, `batch-size`),
+  checked at startup.
+- **Always page 0.** Finished orders leave the set, so page 1 would skip the orders that moved
+  up. Paging is the library's `OffsetRequest`, turned into a Spring `Pageable` in the repository.
+- **The library had a gap.** `OffsetRequest.toPageable()` ignored the request's sort, so the
+  query had no `order by` and could return any stuck orders, not the oldest. Fixed in pagination
+  0.2.1 (java-library PR #33): `SortRequest.toSort()`, and `toPageable()` uses the request's sort.
+- **V3:** a partial index `orders_in_intake (updated_at) where status in (RESERVING, RELEASING)`.
+  Almost every order passes through in milliseconds, so the index stays tiny.
+- **No lock, no leader.** Holds are idempotent by reference, every move is a conditional update,
+  and a closed reference refuses late holds, so two sweepers (or a sweeper and a slow request)
+  only do duplicate work. ZooKeeper leader election with `@RunIfLeader` is parked as its own
+  learning chapter; the rule for it: a leader is not a lock (DDIA ch 8, fencing tokens).
+- **Names:** `PlaceOrderSaga` became `OrderIntakeService`, `advance` became `finish`. The class
+  is named after the business step, not the pattern. `PlaceOrderService` keeps "place": the
+  trading word.
+- **Timestamps:** `@CreationTimestamp` / `@UpdateTimestamp` on the entity. They do not run on the
+  bulk status update, which sets `updated_at` from `ordersClock` itself. Not `SourceType.DB`: the
+  VM clock drifts, and the cutoff comes from the app's clock.
+
+Written by Awais (V3, settings, sweeper, task, repository method), with Claude (design, the
+library fix, the rename, the repository query, tests).
+
+**Proven live** (predictions written first, all held). Flyway applied orders v3 in 13 ms. One
+user with 100,000; three orders inserted by hand in `RESERVING`:
+
+| Order | `updated_at` | Result | When |
+|---|---|---|---|
+| 5 ACME at 15,000 | 2 minutes ago | `PENDING_SUBMISSION`, hold 75,100 | 2.3 s after the insert |
+| 100 ACME at 15,000 | 2 minutes ago | `ABANDONED` `INSUFFICIENT_BALANCE`, reference `CLOSED`, no hold | same sweep |
+| 1 ACME at 15,000 | now | `PENDING_SUBMISSION`, hold 15,100 | 62.5 s after the insert: the first sweep after it turned 60 s |
+
+`/actuator/prometheus`: `orders_intake_sweeper_rows_total{outcome="placed"} 2`,
+`{outcome="abandoned"} 1`. Each order has its own log line, each sweep one summary line.
+
+Tests: `OrderIntakeSweeperTest` 4 (cutoff and request, outcomes and counter, a failure in the
+middle does not stop the rest, an unfinished result counts as failed), `OrderIntakeSweeperTaskTest`
+3 (the schedule really fires; no task when disabled or missing), `OrderIntakeSweeperIntegrationTest`
+4 (503 → swept → 200; refused → abandoned → 409; releasing → closed; a young order is left alone),
+repository 2 (stuck orders oldest first, capped; timestamps). A sweeper that ignores the age fails
+5 of them. Full build 461. Two test traps: re-stubbing after `thenThrow` needs `doReturn`; in the
+shared test database a sweep also finishes other tests' rows, so each test backdates its own order
+to 1960 and checks only that one.
+
+Mentioned, not added: a gauge for the oldest stuck order's age (for an alert), backoff for an
+order that keeps failing, draining more than one page per run (needs keyset paging), ShedLock.
+
+**2.1d is complete:** an order either goes forward with money behind it or is abandoned with its
+reference closed, whatever crashes or arrives late.
+
+Next: 2.1e, submit to the venue.
