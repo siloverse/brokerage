@@ -14,7 +14,7 @@ code name in brackets. A chapter that introduces a new word adds it here in the 
 | **receipt** | The result of a use case that books or reserves (`TransferReceipt`, `HoldReceipt`). Says whether it was new or a replay. |
 | **command** | Only the Command pattern: an object with `execute()` that changes one account (`AddToBookedCommand`). |
 | **event** | A fact another module may react to, past tense (`TransferBooked`). Declared in the publisher's `api`. |
-| **outcome** | What another module answered in one step of an order's intake (`HoldOutcome`: `HoldPlaced`, `HoldRefused`, `HoldClosed`). Picks the next state; never published, so not an event. |
+| **outcome** | What another module answered in one saga step (`HoldOutcome`: `HoldPlaced`, `HoldRefused`, `HoldClosed`). Picks the next state; never published, so not an event. |
 | **port** | An interface a module needs from the outside, in the module's own words (`Venue`). Lives in `application`. |
 | **adapter** | The class that implements a port for one technology (`FixVenue`). Lives in `infrastructure`. |
 | **repository** | The interface that stores one aggregate (`HoldRepository`), declared in `domain`; the JDBC class that implements it is in `infrastructure.persistence`. `find…` may return nothing; `get…` must find it. |
@@ -65,8 +65,7 @@ code name in brackets. A chapter that introduces a new word adds it here in the 
 | **venue order id** | The id the venue gives the order when it receives it (`VenueOrderId`, FIX tag 37). |
 | **execution id** | The venue's id for one fill; never changes (`ExecutionId`, FIX tag 17). The broker deduplicates fills on it. |
 | **execution report** | The venue's message about an order: accepted, filled, cancelled, rejected, expired. |
-| **order intake** | `OrderIntakeService.finish`: one loop, used by the request and the sweeper, that takes an order from `reserving` to `pending_submission` (taken in) or `abandoned` (turned away). A saga (Richardson, *Microservices Patterns* ch 4): a failed step leaves the state as it was; recovery always goes forward. |
-| **place order** | The user's act of giving the broker an order (`PlaceOrderService`, `POST /api/orders`). The trading word; not "create": a placed order may still be turned away. |
+| **place-order saga** | `PlaceOrderSaga.advance`: one loop, used by the request and the sweeper, that takes an order from `reserving` to `pending_submission` or `abandoned`. A failed step leaves the state as it was; recovery always goes forward. |
 | **intake state** | `reserving` (asking for the hold), `releasing` (the hold was refused; closing its reference), `abandoned` (closed; the order will never trade). Rows are never deleted. |
 | **abandon reason** | Why an order was abandoned (`INSUFFICIENT_BALANCE`, `REFERENCE_CLOSED`). Set when it enters `releasing`, never changed. |
 | **lifecycle state** | What the broker knows happened to the order: `pending_submission`, `accepted`, `partially_filled`, `filled`, `cancelled`, `expired`, `rejected`. |

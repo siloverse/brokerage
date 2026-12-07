@@ -7,19 +7,19 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
 @Service
-class OrderIntakeService(
+class PlaceOrderSaga(
     private val orderRepository: OrderRepository,
     private val orderHoldService: OrderHoldService,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     private companion object {
-        val INTAKE_ENDS = setOf(OrderStatus.PENDING_SUBMISSION, OrderStatus.ABANDONED)
+        val SAGA_ENDS = setOf(OrderStatus.PENDING_SUBMISSION, OrderStatus.ABANDONED)
     }
 
-    fun finish(order: Order): Order {
+    fun advance(order: Order): Order {
         var current = order
-        while (current.status !in INTAKE_ENDS) {
+        while (current.status !in SAGA_ENDS) {
             current = step(current)
         }
         return current
@@ -30,7 +30,7 @@ class OrderIntakeService(
             OrderStatus.RESERVING -> orderHoldService.holdFunds(order)
             OrderStatus.RELEASING -> orderHoldService.closeHold(order)
             OrderStatus.PENDING_SUBMISSION, OrderStatus.ABANDONED ->
-                throw IllegalStateException("Order ${order.uuid} in status ${order.status} has no intake step")
+                throw IllegalStateException("Order ${order.uuid} in status ${order.status} has no saga step")
         }
         val next = order.after(outcome)
         if (orderRepository.changeStatus(order.uuid, order.status, next.status, next.abandonReason)) {
@@ -41,12 +41,12 @@ class OrderIntakeService(
             return next
         }
         val current = orderRepository.findByUuid(order.uuid)
-            ?: throw IllegalStateException("Order ${order.uuid} vanished during its intake")
+            ?: throw IllegalStateException("Order ${order.uuid} vanished during its saga")
         check(current.status != order.status) {
             "Order ${order.uuid} is still ${order.status} but moving it to ${next.status} changed no row"
         }
         logger.warn(
-            "Order {} of user {} was moved to {} by someone else while its intake had it in {}; going on from there",
+            "Order {} of user {} was moved to {} by someone else while this saga had it in {}; going on from there",
             order.uuid, order.userUuid, current.status, order.status,
         )
         return current

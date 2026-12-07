@@ -31,7 +31,7 @@ class PlaceOrderServiceTest : BaseUnitTest() {
     lateinit var orderRepository: OrderRepository
 
     @Mock
-    lateinit var orderIntakeService: OrderIntakeService
+    lateinit var placeOrderSaga: PlaceOrderSaga
 
     @Mock
     lateinit var ordersMapper: OrdersMapper
@@ -83,18 +83,18 @@ class PlaceOrderServiceTest : BaseUnitTest() {
     }
 
     @Test
-    fun `a new order is added as reserving and the intake's placed result answers placed`() {
+    fun `a new order is added as reserving and the saga's placed result answers placed`() {
         newOrderMapped()
-        whenever(orderIntakeService.finish(reserving)).thenReturn(pendingSubmission)
+        whenever(placeOrderSaga.advance(reserving)).thenReturn(pendingSubmission)
 
         assertEquals(PlaceOrderReceipt.Placed(pendingSubmission, replayed = false), service.placeOrder(instruction))
         verify(orderRepository).add(reserving)
     }
 
     @Test
-    fun `a new order the intake abandoned answers abandoned with its reason`() {
+    fun `a new order the saga abandoned answers abandoned with its reason`() {
         newOrderMapped()
-        whenever(orderIntakeService.finish(reserving)).thenReturn(abandoned)
+        whenever(placeOrderSaga.advance(reserving)).thenReturn(abandoned)
 
         assertEquals(
             PlaceOrderReceipt.Abandoned(abandoned, AbandonReason.INSUFFICIENT_BALANCE),
@@ -103,33 +103,33 @@ class PlaceOrderServiceTest : BaseUnitTest() {
     }
 
     @Test
-    fun `a replay of a placed order answers placed and finishes no intake`() {
+    fun `a replay of a placed order answers placed and runs no saga`() {
         stored(pendingSubmission)
 
         assertEquals(PlaceOrderReceipt.Placed(pendingSubmission, replayed = true), service.placeOrder(instruction))
         verify(orderRepository, never()).add(any())
-        verify(orderIntakeService, never()).finish(any())
+        verify(placeOrderSaga, never()).advance(any())
     }
 
     @Test
-    fun `a replay of an abandoned order answers abandoned again and finishes no intake`() {
+    fun `a replay of an abandoned order answers abandoned again and runs no saga`() {
         stored(abandoned)
 
         assertEquals(
             PlaceOrderReceipt.Abandoned(abandoned, AbandonReason.INSUFFICIENT_BALANCE),
             service.placeOrder(instruction),
         )
-        verify(orderIntakeService, never()).finish(any())
+        verify(placeOrderSaga, never()).advance(any())
     }
 
     @Test
-    fun `a replay of an order still in its intake answers in progress and leaves it to the sweeper`() {
+    fun `a replay of an order still in the saga answers in progress and leaves it to the sweeper`() {
         listOf(reserving, releasing).forEach { order ->
             stored(order)
 
             assertEquals(PlaceOrderReceipt.InProgress(order), service.placeOrder(instruction))
         }
-        verify(orderIntakeService, never()).finish(any())
+        verify(placeOrderSaga, never()).advance(any())
     }
 
     @Test
@@ -147,17 +147,17 @@ class PlaceOrderServiceTest : BaseUnitTest() {
             assertEquals("User [$user] already used idempotency key [$key] for a different order", error.message)
         }
         verify(orderRepository, never()).add(any())
-        verify(orderIntakeService, never()).finish(any())
+        verify(placeOrderSaga, never()).advance(any())
     }
 
     @Test
-    fun `losing the insert race answers with the winner's order as a replay and finishes no intake`() {
+    fun `losing the insert race answers with the winner's order as a replay and runs no saga`() {
         whenever(orderRepository.findByIdempotencyKey(user, key)).thenReturn(null, reserving)
         whenever(ordersMapper.map(instruction, OrderStatus.RESERVING)).thenReturn(reserving)
         whenever(orderRepository.add(reserving)).thenThrow(DuplicateOrderException(user, key))
 
         assertEquals(PlaceOrderReceipt.InProgress(reserving), service.placeOrder(instruction))
-        verify(orderIntakeService, never()).finish(any())
+        verify(placeOrderSaga, never()).advance(any())
     }
 
     @Test
@@ -168,7 +168,7 @@ class PlaceOrderServiceTest : BaseUnitTest() {
         whenever(orderRepository.add(reserving)).thenThrow(DuplicateOrderException(user, key))
 
         assertThrows<IdempotencyKeyReusedException> { service.placeOrder(instruction) }
-        verify(orderIntakeService, never()).finish(any())
+        verify(placeOrderSaga, never()).advance(any())
     }
 
     @Test
