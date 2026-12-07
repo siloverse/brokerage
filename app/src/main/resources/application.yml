@@ -56,11 +56,6 @@ brokerage:
       password: orders
     fee-settings:
       max-fee-minor: 100
-    intake-sweeper:
-      enabled: true
-      age: 60s
-      interval: 10s
-      batch-size: 100
 
 messaging:
   rabbitmq:
