@@ -5,6 +5,7 @@ hdrhistogram = "2.2.2"
 siloverse-identifiers = "0.1.0"
 mockito-kotlin = "6.4.0"
 siloverse-messaging = "1.2.0"
+siloverse-pagination = "0.2.1"
 
 [libraries]
 spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }
@@ -30,10 +31,18 @@ siloverse-messaging-flyway = { module = "io.github.siloverse:messaging-flyway", 
 siloverse-messaging-core = { module = "io.github.siloverse:messaging-core", version.ref = "siloverse-messaging" }
 siloverse-messaging-rabbitmq = { module = "io.github.siloverse:messaging-rabbitmq", version.ref = "siloverse-messaging" }
 siloverse-messaging-spring = { module = "io.github.siloverse:messaging-spring", version.ref = "siloverse-messaging" }
+siloverse-pagination-bom = { module = "io.github.siloverse:pagination-bom", version.ref = "siloverse-pagination" }
+siloverse-pagination-core = { module = "io.github.siloverse:pagination-core" }
+siloverse-pagination-spring = { module = "io.github.siloverse:pagination-spring" }
 
 [bundles]
 siloverse-messaging = [
     "siloverse-messaging-core",
     "siloverse-messaging-rabbitmq",
     "siloverse-messaging-spring"
+]
+
+siloverse-pagination = [
+    "siloverse-pagination-core",
+    "siloverse-pagination-spring"
 ]

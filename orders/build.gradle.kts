@@ -19,6 +19,7 @@ dependencies {
 
     implementation(platform(local.spring.modulith.bom))
     implementation(platform(local.siloverse.identifiers.bom))
+    implementation(platform(local.siloverse.pagination.bom))
 
     api(local.kotlinx.coroutines.core)
 
@@ -30,8 +31,11 @@ dependencies {
     runtimeOnly(local.postgresql)
     implementation(libs.bundles.spring.web)
     implementation(local.siloverse.identifiers.core)
+    implementation(local.bundles.siloverse.pagination)
+    implementation(libs.bundles.siloverse.observability)
 
     testFixturesImplementation(platform(SiloverseBuild.platformNotation))
+
     testFixturesApi("org.junit.jupiter:junit-jupiter")
     testFixturesApi(local.kotlinx.coroutines.test)
 

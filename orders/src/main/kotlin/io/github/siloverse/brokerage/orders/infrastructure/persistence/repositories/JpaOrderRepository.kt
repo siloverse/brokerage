@@ -6,6 +6,8 @@ import io.github.siloverse.brokerage.orders.domain.order.model.enums.AbandonReas
 import io.github.siloverse.brokerage.orders.domain.order.model.enums.OrderStatus
 import io.github.siloverse.brokerage.orders.domain.order.repositories.OrderRepository
 import io.github.siloverse.brokerage.orders.infrastructure.persistence.mapper.OrderEntityMapper
+import io.github.siloverse.pagination.core.offset.OffsetRequest
+import io.github.siloverse.pagination.spring.util.toPageable
 import org.hibernate.exception.ConstraintViolationException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Repository
@@ -54,10 +56,22 @@ class JpaOrderRepository(
         ) == 1
     }
 
+    override fun findStuckInIntake(updatedBefore: OffsetDateTime, offsetRequest: OffsetRequest): List<Order> {
+        return springData.findByStatusInAndUpdatedAtBefore(
+            statuses = IN_INTAKE,
+            updatedBefore = updatedBefore,
+            pageable = offsetRequest.toPageable()
+        ).map(mapper::toDomain)
+    }
+
     private fun violated(e: DataIntegrityViolationException): String? {
         return generateSequence<Throwable>(e) { it.cause }
             .filterIsInstance<ConstraintViolationException>()
             .firstOrNull()
             ?.constraintName
+    }
+
+    private companion object {
+        val IN_INTAKE = listOf(OrderStatus.RESERVING, OrderStatus.RELEASING)
     }
 }

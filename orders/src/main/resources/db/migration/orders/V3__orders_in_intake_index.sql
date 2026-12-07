@@ -1,0 +1,1 @@
+create index orders_in_intake on orders (updated_at) where status in ('RESERVING', 'RELEASING');
