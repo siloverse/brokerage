@@ -47,6 +47,7 @@ rootProject.name = "brokerage"
 
 include(
     ":orders",
+    ":venuegateway",
     ":ledger",
     ":marketdata",
     ":portfolio",

@@ -1,6 +1,6 @@
 package io.github.siloverse.loadgen
 
-import io.github.siloverse.brokerage.orders.domain.ClientOrderId
+import io.github.siloverse.brokerage.venuegateway.domain.ClientOrderId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

@@ -10,7 +10,7 @@ application {
 // The load generator is a tool beside the monolith, not a module of it: it drives the
 // system from outside through the same adapters a client would use.
 dependencies {
-    implementation(project(":orders"))
+    implementation(project(":venuegateway"))
     implementation(project(":fix"))
     implementation(local.kotlinx.coroutines.core)
     implementation(local.hdrhistogram)

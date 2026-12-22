@@ -9,8 +9,11 @@ and in the code are defined in `docs/glossary.md`.
 ## 1. Project organization
 
 - One root build. One subproject per cohesive business capability: `orders`, `ledger`,
-  `engine`, `marketdata`, `portfolio`. Names come from the requirements interview in
-  `tasks/brokerage.md`, not from a template.
+  `venuegateway`, `engine`, `marketdata`, `portfolio`. Names come from the requirements
+  interview in `tasks/brokerage.md`, not from a template.
+- `orders` owns the order: its states, its holds, cancel requests. `venuegateway` owns getting
+  an order to a venue and turning what the venue says into facts: the FIX session, the venue's
+  ids, reconnects, timeouts and lookups (decided 2026-12-06, plan 2.1e). Orders never sees FIX.
 - `app` is the Spring Boot entry point and the composition root. It is the only subproject
   that produces the brokerage executable. Every business subproject is a plain library.
 - Everything runs and deploys as one process (`:app:bootRun`, port 10301).
@@ -20,7 +23,7 @@ and in the code are defined in `docs/glossary.md`.
     "concrete, stable shared concept" that justifies a shared library. Nothing else does.
   - `venue` is a second executable: the fake exchange the broker talks to over FIX. It is
     the counterparty, not a module of the broker, so it depends on `fix` only. Its tests
-    may depend on `orders` to run the Venue port's contract over a real socket.
+    may depend on `venuegateway` to run the Venue port's contract over a real socket.
 
 ## 2. Packages inside a business module
 
@@ -39,14 +42,14 @@ and in the code are defined in `docs/glossary.md`.
 - `application` owns the use cases, one sub-package each (`ledger.application.deposit`):
   the instruction, the result, and the service that runs the steps inside one transaction. It
   also owns the **outbound ports** to other systems, written in the consumer's words (the
-  Venue port lives in `orders.application.venue`). A repository is not such a port: it
+  Venue port lives in `venuegateway.application.venue`). A repository is not such a port: it
   belongs to its aggregate in `domain`.
 - `domain` keeps business rules free of Spring, persistence, and transport. It may depend
   on the JDK and Kotlin only. It follows domain-driven design: one sub-package per
   **aggregate** (`ledger.domain.account`, `ledger.domain.transfer`), holding the aggregate's
   types, its rules, and its **repository interface**. The repository is declared where the
   thing it stores lives; its implementation is in `infrastructure.persistence`.
-- `infrastructure` holds the adapters: the FIX venue adapter is `orders.infrastructure.fix`.
+- `infrastructure` holds the adapters: the FIX venue adapter is `venuegateway.infrastructure.fix`.
 - Inside `application` and `domain`, sub-packages are named after a **concept or use
   case** (`application.deposit`, `domain.account`) first. Feature first, role second:
   **inside** each of those, files are grouped by role from the first file on, with the same
@@ -189,8 +192,9 @@ Spring events:
 - One physical database, one schema per module, each module the only writer and reader of
   its schema.
 - Every published event states how its handlers run: in the same transaction, after
-  commit, or asynchronously. The default is Modulith's event publication registry: after
-  commit, with a durable log so an in-process event is not lost on a crash.
+  commit, or asynchronously. The default is the messaging library's outbox (section 5): the
+  event is stored in the publisher's transaction and delivered after commit, so it is not lost
+  on a crash.
 - An in-process event is not retried by magic. Outbox, retries, and idempotency keys
   arrive where a chapter's reliability requirement calls for them (chapter 1 ledger first).
 

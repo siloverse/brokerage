@@ -7,6 +7,3 @@ package io.github.siloverse.brokerage.orders.domain
 @JvmInline value class Quantity(val shares: Long)
 
 enum class Side { BUY, SELL }
-
-/** v1 supports DAY only; the venue expires the remainder at session close. */
-enum class TimeInForce { DAY }
