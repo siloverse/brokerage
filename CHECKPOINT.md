@@ -1893,3 +1893,42 @@ order that keeps failing, draining more than one page per run (needs keyset pagi
 reference closed, whatever crashes or arrives late.
 
 Next: 2.1e, submit to the venue.
+
+## 2026-12-22 — 2.1e-1 The venue gateway module
+
+2.1e was redesigned on 2026-12-06 (plan 2.1e): talking to a venue is not the order's job.
+A new Modulith module, **`venuegateway`**, owns getting an order to a venue and turning what
+the venue says into facts. `orders` owns the order. Industry name: the OMS / execution-gateway
+split. Like a payment gateway: orders asks, and later hears the outcome.
+
+This piece only **moves code**; no behaviour changes.
+
+- New Gradle subproject `venuegateway` (`jvm-library`, `java-test-fixtures`; depends on `fix`
+  and coroutines). `app` depends on it, so Modulith checks it: the module map now prints
+  `venuegateway`, with no beans yet.
+- Moved with `git mv`: the `Venue` port and its commands and reports
+  (`application.venue`), the FIX adapter (`infrastructure.fix`), the venue ids
+  (`ClientOrderId`, `VenueOrderId`, `ExecutionId`, `SequenceNumber`) and `TimeInForce`
+  (`domain`), `FixMappingTest`, and the `VenueContract` test fixture.
+- **Each module keeps its own `Instrument`, `Price`, `Quantity`, `Side`** (Awais chose
+  option A). Evans calls this *Separate Ways*; the other option was a *Shared Kernel*, a
+  small module both depend on, changed only together. Four one-line types are not worth
+  tying `orders`, `venuegateway` and later `engine` together. Orders will map its types to
+  the gateway's at the API call (2.1e-3), as it already does for the ledger.
+- `orders` lost its dependency on `fix`, coroutines and test fixtures: only the venue code
+  used them. `orders` used none of the venue code, so the cut was clean.
+- The load generator and the `venue` app's contract test now depend on `venuegateway`.
+- `docs/architecture.md`: the module list, where the Venue port and the FIX adapter live,
+  and the outdated "Modulith event publication registry" default (we use the messaging
+  library's outbox). Glossary: "venue gateway".
+
+Proof: full build green, 461 tests (the same tests, moved). The venue contract test (5)
+passes over a real socket against the moved adapter.
+
+Also decided on 2026-12-06: events from the gateway to orders go over the messaging library
+and RabbitMQ (not Modulith events, not Kafka). A real sandbox (Coinbase Exchange or Binance
+testnet, both speak FIX) could later be a second adapter inside the gateway; the fake venue
+stays the main one because it has chaos on demand.
+
+Next: 2.1e-2, wire the FIX session (`FixVenue` bean, settings, `FileMessageStore`, start and
+stop with the app, health).

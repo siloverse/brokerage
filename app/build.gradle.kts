@@ -9,6 +9,7 @@ application {
 dependencies {
     implementation(project(":ledger"))
     implementation(project(":orders"))
+    implementation(project(":venuegateway"))
     implementation(project(":engine"))
     implementation(project(":marketdata"))
     implementation(project(":portfolio"))

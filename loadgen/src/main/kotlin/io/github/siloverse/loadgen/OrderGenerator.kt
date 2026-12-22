@@ -1,11 +1,11 @@
 package io.github.siloverse.loadgen
 
-import io.github.siloverse.brokerage.orders.application.venue.NewOrder
-import io.github.siloverse.brokerage.orders.domain.ClientOrderId
-import io.github.siloverse.brokerage.orders.domain.Instrument
-import io.github.siloverse.brokerage.orders.domain.Price
-import io.github.siloverse.brokerage.orders.domain.Quantity
-import io.github.siloverse.brokerage.orders.domain.Side
+import io.github.siloverse.brokerage.venuegateway.application.venue.NewOrder
+import io.github.siloverse.brokerage.venuegateway.domain.ClientOrderId
+import io.github.siloverse.brokerage.venuegateway.domain.Instrument
+import io.github.siloverse.brokerage.venuegateway.domain.Price
+import io.github.siloverse.brokerage.venuegateway.domain.Quantity
+import io.github.siloverse.brokerage.venuegateway.domain.Side
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random

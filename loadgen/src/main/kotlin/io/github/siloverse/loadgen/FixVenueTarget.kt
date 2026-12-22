@@ -1,13 +1,13 @@
 package io.github.siloverse.loadgen
 
-import io.github.siloverse.brokerage.orders.application.venue.CancelOrder
-import io.github.siloverse.brokerage.orders.application.venue.ExecutionReport
-import io.github.siloverse.brokerage.orders.application.venue.NewOrder
-import io.github.siloverse.brokerage.orders.application.venue.VenueUnavailableException
-import io.github.siloverse.brokerage.orders.domain.ClientOrderId
-import io.github.siloverse.brokerage.orders.domain.VenueOrderId
-import io.github.siloverse.brokerage.orders.infrastructure.fix.FixVenue
-import io.github.siloverse.brokerage.orders.infrastructure.fix.FixVenueConfig
+import io.github.siloverse.brokerage.venuegateway.application.venue.CancelOrder
+import io.github.siloverse.brokerage.venuegateway.application.venue.ExecutionReport
+import io.github.siloverse.brokerage.venuegateway.application.venue.NewOrder
+import io.github.siloverse.brokerage.venuegateway.application.venue.VenueUnavailableException
+import io.github.siloverse.brokerage.venuegateway.domain.ClientOrderId
+import io.github.siloverse.brokerage.venuegateway.domain.VenueOrderId
+import io.github.siloverse.brokerage.venuegateway.infrastructure.fix.FixVenue
+import io.github.siloverse.brokerage.venuegateway.infrastructure.fix.FixVenueConfig
 import io.github.siloverse.fix.store.InMemoryMessageStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +34,7 @@ class FixVenueTarget(host: String, port: Int, replyTimeout: Duration = Duration.
     private val awaitingCancel = ConcurrentHashMap<ClientOrderId, CompletableDeferred<Outcome>>()
     private val replyTimeoutMillis = replyTimeout.toMillis()
 
-    override val description = "fake venue over FIX at $host:$port via orders.infrastructure.fix.FixVenue"
+    override val description = "fake venue over FIX at $host:$port via venuegateway.infrastructure.fix.FixVenue"
     override val supports = setOf(RequestType.ORDER, RequestType.CANCEL)
 
     init {
